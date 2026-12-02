@@ -21,9 +21,69 @@ import org.junit.Test;
 import com.braintribe.model.generic.reason.model.TestReason;
 
 /**
- * Tests for {@link Maybe#map} and {@link Maybe#flatMap}.
+ * Tests for {@link Maybe}.
  */
 public class MaybeTest {
+
+	// ######################################################
+	// ## . . . . . . . . . resolve . . . . . . . . . . . ##
+	// ######################################################
+
+	@Test
+	public void resolveCompleteReturnsValue() {
+		assertThat(Maybe.complete("value").resolve()).isEqualTo("value");
+		assertThat(Maybe.complete(null).resolve()).isNull();
+	}
+
+	@Test
+	public void resolveEmptyPropagatesOriginalMaybeAndReason() {
+		Reason reason = reason("missing");
+		Maybe<String> maybe = Maybe.empty(reason);
+
+		assertThatThrownBy(maybe::resolve) //
+				.isInstanceOf(UnsatisfiedMaybeTunneling.class) //
+				.satisfies(e -> {
+					UnsatisfiedMaybeTunneling propagation = (UnsatisfiedMaybeTunneling) e;
+					assertThat(propagation.<String>getMaybe()).isSameAs(maybe);
+					assertThat(propagation.whyUnsatisfied()).isSameAs(reason);
+				});
+	}
+
+	@Test
+	public void resolveIncompletePropagatesDespiteValue() {
+		Reason reason = reason("incomplete");
+		Maybe<String> maybe = Maybe.incomplete("partial", reason);
+
+		assertThatThrownBy(maybe::resolve) //
+				.isInstanceOf(UnsatisfiedMaybeTunneling.class) //
+				.satisfies(e -> assertThat(((UnsatisfiedMaybeTunneling) e).getMaybe()).isSameAs(maybe));
+	}
+
+	@Test
+	public void getStillThrowsReasonException() {
+		assertThatThrownBy(() -> Maybe.empty(reason("missing")).get()) //
+				.isInstanceOf(ReasonException.class)
+				.isNotInstanceOf(UnsatisfiedMaybeTunneling.class);
+	}
+
+	@Test
+	public void reasonResolveCreatesPropagationWithoutThrowing() {
+		Reason reason = reason("failed");
+
+		UnsatisfiedMaybeTunneling propagation = reason.resolve();
+
+		assertThat(propagation.whyUnsatisfied()).isSameAs(reason);
+	}
+
+	@Test
+	public void reasonBuilderResolveCreatesPropagation() {
+		UnsatisfiedMaybeTunneling propagation = Reasons.build(TestReason.T) //
+				.text("failed") //
+				.resolve();
+
+		assertThat(propagation.whyUnsatisfied()).isInstanceOf(TestReason.class);
+		assertThat(propagation.whyUnsatisfied().getText()).isEqualTo("failed");
+	}
 
 	// ######################################################
 	// ## . . . . . . . . . . . map . . . . . . . . . . . ##

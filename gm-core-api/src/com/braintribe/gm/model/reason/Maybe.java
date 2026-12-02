@@ -28,6 +28,7 @@ import com.braintribe.exception.Exceptions;
 import com.braintribe.model.generic.GmCoreApiInteropNamespaces;
 import com.braintribe.model.generic.reflection.EntityType;
 
+import jsinterop.annotations.JsIgnore;
 import jsinterop.annotations.JsType;
 
 /**
@@ -37,8 +38,9 @@ import jsinterop.annotations.JsType;
  * Maybe can hold both a value and a Reason why it's missing, to allow lenient processing of partial results. This is a special case of an
  * "unsatisfied" Maybe called "incomplete" (because typically it means the value is incomplete and reason is given for why the rest is missing).
  * <p>
- * The value can be obtained with {@link #value()}, which returns <tt>null</tt> if this Maybe has no value, or {@link #get()}, which throws a
- * {@link ReasonException} in case the Maybe is "unsatisfied" (i.e. also in case it has an incomplete value).
+ * The value can be obtained with {@link #value()}, which returns <tt>null</tt> if this Maybe has no value, {@link #get()}, which throws a
+ * {@link ReasonException} in case the Maybe is "unsatisfied" (i.e. also in case it has an incomplete value), or {@link #resolve()}, which
+ * structurally propagates an unsatisfied Maybe to a nearby reason-aware framework boundary.
  * <p>
  * Quick reference
  * 
@@ -70,6 +72,7 @@ import jsinterop.annotations.JsType;
  * 
  * @see #value()
  * @see #get()
+ * @see #resolve()
  * 
  * @author Dirk Scheffler
  */
@@ -168,6 +171,24 @@ public class Maybe<T> implements Supplier<T> {
 	public T get() throws ReasonException {
 		if (whyUnsatisfied != null)
 			throw new ReasonException(whyUnsatisfied);
+
+		return value;
+	}
+
+	/**
+	 * Resolves this Maybe within a reason-aware control flow.
+	 * <p>
+	 * If this Maybe is {@link #isSatisfied() satisfied}, its value is returned. Otherwise an
+	 * {@link UnsatisfiedMaybeTunneling} is thrown as a structural transport for this Maybe to a nearby framework boundary that deliberately handles
+	 * reason propagation.
+	 * <p>
+	 * Unlike {@link #get()}, an unsatisfied result is not turned into a {@link ReasonException}, because the propagated reason is not considered an
+	 * exceptional condition at this point.
+	 */
+	@JsIgnore
+	public T resolve() {
+		if (whyUnsatisfied != null)
+			throw whyUnsatisfied.resolve();
 
 		return value;
 	}

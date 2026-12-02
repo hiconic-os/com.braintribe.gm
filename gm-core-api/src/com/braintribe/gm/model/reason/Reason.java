@@ -28,6 +28,8 @@ import com.braintribe.model.generic.annotation.meta.Description;
 import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 
+import jsinterop.annotations.JsIgnore;
+
 /**
  * Reason is the base type of modeled reasoning. It is mainly used to describe expectable failures in operations of all kinds but could also be used
  * in other use-cases. Reason can point to other reasons via it's {@link #getReasons() reasons} property, which can be considered it's
@@ -137,6 +139,18 @@ public interface Reason extends GenericEntity {
 	 */
 	default <T> Maybe<T> asMaybe(T value) {
 		return Maybe.incomplete(value, this);
+	}
+
+	/**
+	 * Resolves this reason into a structural transport intended for explicit use with {@code throw}.
+	 * <p>
+	 * The returned {@link UnsatisfiedMaybeTunneling} is not a real exceptional condition. It propagates this reason through a non-reasoned call
+	 * section to a nearby framework boundary that deliberately handles reason propagation. This method does not throw by itself, so the control-flow
+	 * exit remains visible at the call site: {@code throw reason.resolve()}.
+	 */
+	@JsIgnore
+	default UnsatisfiedMaybeTunneling resolve() {
+		return new UnsatisfiedMaybeTunneling(asMaybe());
 	}
 
 	/**

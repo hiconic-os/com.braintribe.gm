@@ -75,4 +75,15 @@ public interface ReasonBuilder<R extends Reason> {
 
 	/** Returns the constructed {@link Reason} */
 	R toReason();
+
+	/**
+	 * Resolves the constructed reason into a structural transport intended for explicit use with {@code throw}.
+	 * <p>
+	 * This is equivalent to {@code toReason().resolve()} and keeps the control-flow exit visible at the call site:
+	 * {@code throw Reasons.build(MyReason.T).text("...").resolve()}.
+	 */
+	@JsIgnore
+	default UnsatisfiedMaybeTunneling resolve() {
+		return toReason().resolve();
+	}
 }
