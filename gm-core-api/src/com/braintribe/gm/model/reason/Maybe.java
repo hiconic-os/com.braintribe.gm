@@ -188,7 +188,7 @@ public class Maybe<T> implements Supplier<T> {
 	@JsIgnore
 	public T resolve() {
 		if (whyUnsatisfied != null)
-			throw whyUnsatisfied.resolve();
+			throw new UnsatisfiedMaybeTunneling(this);
 
 		return value;
 	}
