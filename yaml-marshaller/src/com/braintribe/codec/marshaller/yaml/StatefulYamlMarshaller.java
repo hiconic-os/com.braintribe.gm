@@ -22,6 +22,7 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 import com.braintribe.codec.marshaller.api.GmSerializationOptions;
+import com.braintribe.codec.marshaller.api.ScalarEntityParsers;
 import com.braintribe.codec.marshaller.api.IdentityManagementMode;
 import com.braintribe.codec.marshaller.api.TypeExplicitness;
 import com.braintribe.model.generic.GMF;
@@ -107,6 +108,13 @@ public class StatefulYamlMarshaller extends AbstractStatefulYamlMarshaller {
 			entityIntroductionWritten = true;
 		}
 
+		java.util.Optional<ScalarEntityParsers> scalarParsers = options.findAttribute(ScalarEntityParsers.class);
+		if (scalarParsers.isPresent()) {
+			java.util.Optional<java.util.function.Function<GenericEntity,String>> formatter = scalarParsers.get().findEntityScalarFormatter(entity.<GenericEntity>entityType());
+			String scalar = formatter.isPresent() ? formatter.get().apply(entity) : null;
+			if (scalar != null) { writeSpacer(tokenCounter++, writer); writeString(scalar); return; }
+		}
+
 		boolean propertiesWritten = false;
 
 		for (Property property : properties(entityType)) {
@@ -153,7 +161,7 @@ public class StatefulYamlMarshaller extends AbstractStatefulYamlMarshaller {
 				GenericModelType type = property.getType();
 
 				if (!writeEmptyProperties)
-					if (value == null || (!type.isBase() && type.isEmpty(value)))
+					if (property.isEmptyValue(value))
 						continue;
 
 				if (startWithNewline) {

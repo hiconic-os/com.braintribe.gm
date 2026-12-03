@@ -23,4 +23,6 @@ import com.braintribe.model.generic.reflection.EntityType;
 
 public interface ScalarEntityParsers extends MarshallerOption<ScalarEntityParsers> {
 	<T extends GenericEntity> Optional<Function<String, T>> findEntityScalarParser(EntityType<T> type);
+	/** Return null when this value requires normal structured serialization. */
+	default <T extends GenericEntity> Optional<Function<T, String>> findEntityScalarFormatter(EntityType<T> type) { return Optional.empty(); }
 }

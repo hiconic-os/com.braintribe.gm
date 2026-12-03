@@ -30,6 +30,11 @@ public class ConfigurableScalarEntityParsers implements ScalarEntityParsers {
 		experts.put(type, parser);
 	}
 	
+	private final java.util.Map<EntityType<?>, Function<?, String>> formatters = new java.util.HashMap<>();
+	public <T extends GenericEntity> void addFormatter(EntityType<T> type, Function<T,String> formatter) { formatters.put(type,formatter); }
+	@Override @SuppressWarnings("unchecked")
+	public <T extends GenericEntity> Optional<Function<T,String>> findEntityScalarFormatter(EntityType<T> type) { return Optional.ofNullable((Function<T,String>)formatters.get(type)); }
+
 	@Override
 	public <T extends GenericEntity> Optional<Function<String, T>> findEntityScalarParser(EntityType<T> type) {
 		return Optional.ofNullable(experts.find(type));

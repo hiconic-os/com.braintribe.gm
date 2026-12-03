@@ -270,6 +270,21 @@ public class YamlMarshallerOptionsTest implements YamlMarshallerTestUtils {
 	}
 
 	@Test
+	public void compactWritingOmitsPrimitiveDefaultsButPreservesBoxedFalse() throws Exception {
+		TestEntity entity = TestEntity.T.create();
+		entity.setBooleanValue(false);
+		GmSerializationOptions options = GmSerializationOptions.deriveDefaults().writeEmptyProperties(false).build();
+		String yaml = new String(marshallToByteArray(entity, options), java.nio.charset.StandardCharsets.UTF_8);
+		assertThat(yaml).doesNotContain("primitiveBooleanValue:", "intValue:").contains("booleanValue: false");
+		TestEntity read = (TestEntity) new YamlMarshaller().unmarshall(new ByteArrayInputStream(marshallToByteArray(entity, options)));
+		assertThat(read.getPrimitiveBooleanValue()).isFalse();
+		assertThat(read.getBooleanValue()).isEqualTo(Boolean.FALSE);
+		entity.setPrimitiveBooleanValue(true);
+		assertThat(new String(marshallToByteArray(entity, options), java.nio.charset.StandardCharsets.UTF_8)).contains("primitiveBooleanValue: true");
+		assertThat(new String(marshallToByteArray(TestEntity.T.create(), options.derive().writeEmptyProperties(true).build()), java.nio.charset.StandardCharsets.UTF_8)).contains("primitiveBooleanValue: false", "intValue: 0");
+	}
+
+	@Test
 	// The marshaller should ignore property @Initializers
 	public void testEmptyProperties() throws Exception {
 		GmSerializationOptions serializationOpts = GmSerializationOptions.defaultOptions.derive() //
@@ -289,7 +304,7 @@ public class YamlMarshallerOptionsTest implements YamlMarshallerTestUtils {
 		ByteArrayOutputStream baos = new ByteArrayOutputStream();
 
 		marshaller.marshall(baos, entity, serializationOpts);
-		assertThat(baos.toString()).isEqualTo("true: false\n");
+		assertThat(baos.toString()).isEqualTo("{}\n");
 
 		EntityWithInitializer roundTrippedEntity = (EntityWithInitializer) marshaller.unmarshall(new ByteArrayInputStream(baos.toByteArray()),
 				deserializationOpts);
@@ -318,4 +333,17 @@ public class YamlMarshallerOptionsTest implements YamlMarshallerTestUtils {
 		person.setLastName(lastName);
 		return person;
 	}
+
+ @Test public void scalarWritersFallBackForComplexValuesAndPreserveSharedIdentity() throws Exception {
+  ConfigurableScalarEntityParsers parsers=new ConfigurableScalarEntityParsers();
+  parsers.addParser(PersonEntity.T,name->{PersonEntity person=PersonEntity.T.create();person.setFirstName(name);return person;});
+  parsers.addFormatter(PersonEntity.T,person->person.getLastName()==null&&person.getFriend()==null&&person.getAddress()==null?person.getFirstName():null);
+  PersonEntity simple=PersonEntity.T.create();simple.setFirstName("Ada");
+  PersonEntity complex=PersonEntity.T.create();complex.setFirstName("Grace");complex.setLastName("Hopper");complex.setFriend(simple);
+  ByteArrayOutputStream out=new ByteArrayOutputStream();
+  new YamlMarshaller().marshall(out,Arrays.asList(simple,simple,complex),GmSerializationOptions.deriveDefaults().inferredRootType(GMF.getTypeReflection().getListType(PersonEntity.T)).set(ScalarEntityParsers.class,parsers).build());
+  String text=out.toString("UTF-8");assertThat(text).contains("Ada").contains("lastName:");
+  java.util.List<PersonEntity> decoded=(java.util.List<PersonEntity>)new YamlMarshaller().unmarshall(new ByteArrayInputStream(out.toByteArray()),GmDeserializationOptions.deriveDefaults().setInferredRootType(GMF.getTypeReflection().getListType(PersonEntity.T)).set(ScalarEntityParsers.class,parsers).build());
+  assertThat(decoded.get(0).getFirstName()).isEqualTo("Ada");assertThat(decoded.get(0)).isSameAs(decoded.get(1));assertThat(decoded.get(2).getFriend()).isSameAs(decoded.get(0));assertThat(decoded.get(2).getLastName()).isEqualTo("Hopper");
+ }
 }
