@@ -38,6 +38,8 @@ public interface GmPlatform {
 
 	String newUuid();
 
+	<T> ContextValue<T> newContextValue();
+
 	<T extends GenericEntity> void registerStringifier(EntityType<T> baseType, Function<T, String> stringifier);
 	
 	String stringify(GenericEntity entity);

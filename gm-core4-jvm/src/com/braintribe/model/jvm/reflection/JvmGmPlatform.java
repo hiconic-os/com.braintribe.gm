@@ -17,7 +17,9 @@ package com.braintribe.model.jvm.reflection;
 
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
+import com.braintribe.model.generic.ContextValue;
 import com.braintribe.model.generic.GenericEntity;
 import com.braintribe.model.generic.reflection.AbstractGmPlatform;
 import com.braintribe.model.generic.reflection.EntityType;
@@ -43,6 +45,36 @@ public class JvmGmPlatform extends AbstractGmPlatform {
 	@Override
 	public String newUuid() {
 		return UUID.randomUUID().toString();
+	}
+
+	@Override
+	public <T> ContextValue<T> newContextValue() {
+		return new ScopedContextValue<>();
+	}
+
+	private static class ScopedContextValue<T> implements ContextValue<T> {
+		private final ScopedValue<T> value = ScopedValue.newInstance();
+
+		@Override
+		public boolean isBound() {
+			return value.isBound();
+		}
+
+		@Override
+		public T get() {
+			return value.get();
+		}
+
+		@Override
+		public <R> R bind(T boundValue, Supplier<? extends R> action) {
+			try {
+				return ScopedValue.where(value, boundValue).call(action::get);
+			} catch (RuntimeException | Error e) {
+				throw e;
+			} catch (Exception e) {
+				throw new IllegalStateException("Unexpected checked exception from scoped action", e);
+			}
+		}
 	}
 
 	@Override
