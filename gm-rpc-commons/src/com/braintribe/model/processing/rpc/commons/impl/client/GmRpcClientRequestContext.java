@@ -154,7 +154,8 @@ public class GmRpcClientRequestContext {
 		this.clientLogger = _clientLogger;
 		this.clientLoggerDebug = clientLogger.isDebugEnabled();
 		this.async = _async;
-		this.summaryLogger = RpcServiceRequestSummaryLogger.getInstance(clientLogger, AttributeContexts.peek(), null);
+		this.summaryLogger = RpcServiceRequestSummaryLogger.forRequest(serviceRequest,
+				RpcServiceRequestSummaryLogger.getInstance(clientLogger, AttributeContexts.peek(), null));
 	}
 	
 	public ServiceRequestSummaryLogger summaryLogger() {

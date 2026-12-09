@@ -321,9 +321,10 @@ public class GmMqRpcServer implements MessageListener, LifecycleAware, Worker {
 		public void run() {
 			try {
 				ServiceRequest request = requestExtractor.apply(requestMessage);
-				AttributeContext attributeContext = initializeContext(requestMessage);
-				ServiceRequestSummaryLogger summaryLogger = attributeContext.findAttribute(SummaryLoggerAspect.class)
-						.orElse(NoOpServiceRequestSummaryLogger.INSTANCE);
+				AttributeContext initialContext = initializeContext(requestMessage);
+				ServiceRequestSummaryLogger summaryLogger = RpcServiceRequestSummaryLogger.forRequest(request,
+						initialContext.findAttribute(SummaryLoggerAspect.class).orElse(NoOpServiceRequestSummaryLogger.INSTANCE));
+				AttributeContext attributeContext = initialContext.derive().set(SummaryLoggerAspect.class, summaryLogger).build();
 
 				requestContextualizer.contextualize(request, () -> {
 					threadRenamer.push(() -> fromTag);

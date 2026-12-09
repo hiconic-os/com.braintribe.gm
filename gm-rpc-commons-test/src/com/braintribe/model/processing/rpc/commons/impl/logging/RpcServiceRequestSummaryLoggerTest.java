@@ -28,6 +28,8 @@ import com.braintribe.model.processing.service.api.ServiceRequestSummaryLogger;
 import com.braintribe.model.processing.service.api.aspect.RequestedEndpointAspect;
 import com.braintribe.model.processing.service.api.aspect.RequestorAddressAspect;
 import com.braintribe.model.processing.service.api.aspect.RequestorUserNameAspect;
+import com.braintribe.model.processing.service.commons.NoOpServiceRequestSummaryLogger;
+import com.braintribe.model.service.api.NoRequestSummary;
 import com.braintribe.model.service.api.ServiceRequest;
 import com.braintribe.utils.collection.impl.AttributeContexts;
 
@@ -45,6 +47,21 @@ public class RpcServiceRequestSummaryLoggerTest {
 	private static final String ENDPOINT = "Test Requested Endpoint";
 	private static final String ADDRESS = "Test Requestor Address";
 	private static final String USER = "Test Requestor User Name";
+
+	@Test
+	public void suppressesSummaryForMarkedRequest() {
+		ServiceRequestSummaryLogger selected = RpcServiceRequestSummaryLogger.forRequest(TestRequestWithoutSummary.T.create(),
+				new RpcServiceRequestSummaryLogger(log, testContext(), null));
+
+		Assert.assertSame(NoOpServiceRequestSummaryLogger.INSTANCE, selected);
+	}
+
+	@Test
+	public void retainsSummaryForRegularRequest() {
+		ServiceRequestSummaryLogger summaryLogger = new RpcServiceRequestSummaryLogger(log, testContext(), null);
+
+		Assert.assertSame(summaryLogger, RpcServiceRequestSummaryLogger.forRequest(TestRequest.T.create(), summaryLogger));
+	}
 
 	@Test
 	public void testSequence() {
@@ -154,6 +171,12 @@ public class RpcServiceRequestSummaryLoggerTest {
 	public static interface TestRequest extends ServiceRequest {
 
 		EntityType<TestRequest> T = EntityTypes.T(TestRequest.class);
+
+	}
+
+	public interface TestRequestWithoutSummary extends NoRequestSummary {
+
+		EntityType<TestRequestWithoutSummary> T = EntityTypes.T(TestRequestWithoutSummary.class);
 
 	}
 

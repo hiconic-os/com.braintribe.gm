@@ -35,6 +35,7 @@ import com.braintribe.model.processing.service.api.aspect.RequestorUserNameAspec
 import com.braintribe.model.processing.service.commons.NoOpServiceRequestSummaryLogger;
 import com.braintribe.model.service.api.DispatchableRequest;
 import com.braintribe.model.service.api.HasServiceRequest;
+import com.braintribe.model.service.api.NoRequestSummary;
 import com.braintribe.model.service.api.ServiceRequest;
 import com.braintribe.utils.CompiledFormatter;
 
@@ -98,6 +99,14 @@ public class RpcServiceRequestSummaryLogger implements ServiceRequestSummaryLogg
 
 		return summaryLogger;
 
+	}
+
+	/** Applies the request's explicit summary-logging semantics to an already selected summary logger. */
+	public static ServiceRequestSummaryLogger forRequest(ServiceRequest request, ServiceRequestSummaryLogger summaryLogger) {
+		if (request instanceof NoRequestSummary)
+			return NoOpServiceRequestSummaryLogger.INSTANCE;
+
+		return summaryLogger;
 	}
 	
 	public static ServiceRequestSummaryLogger getInstance(Logger log, Function<ServiceRequest, CmdResolver> metaDataResolverProvider, String requestedEndpoint, String requestorSessionId, String requestorUserName, String requestorAddress, String requestorId) {
