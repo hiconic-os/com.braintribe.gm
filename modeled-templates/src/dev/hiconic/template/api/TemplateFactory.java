@@ -218,6 +218,11 @@ public final class TemplateFactory {
 		return defaults;
 	}
 
+	/** Returns a snapshot of the defaults used when this factory evaluates a template. */
+	public TemplateEvaluationDefaults evaluationDefaults() {
+		return TemplateDefaults.derive(defaults).build();
+	}
+
 	Map<String, Template<?>> templates() {
 		return templates;
 	}
