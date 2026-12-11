@@ -36,7 +36,8 @@ public interface Roles {
 	static Set<String> authenticatedCredentialsEffectiveRoles(AuthenticateCredentialsResponse authenticateCredentialsResponse) {
 		if (authenticateCredentialsResponse instanceof AuthenticatedUserSession) {
 			AuthenticatedUserSession authenticateedUserSession = (AuthenticatedUserSession) authenticateCredentialsResponse;
-			return Optional.ofNullable(authenticateedUserSession.getUserSession()).map(UserSession::getEffectiveRoles).orElse(Collections.emptySet());
+			return Optional.ofNullable(authenticateedUserSession.getUserSession()).map(UserSession::getEffectiveRoles)
+					.map(Roles::withAllRole).orElse(Collections.emptySet());
 		} else if (authenticateCredentialsResponse instanceof AuthenticatedUser) {
 			AuthenticatedUser authenticatedUser = (AuthenticatedUser) authenticateCredentialsResponse;
 			User user = authenticatedUser.getUser();
@@ -44,6 +45,17 @@ public interface Roles {
 		} else
 			throw new IllegalStateException(
 					"Unexpected AuthenticateCredentialsResponse: " + authenticateCredentialsResponse.type().getTypeSignature());
+	}
+
+	/** Every authenticated identity, including an externally supplied session, has the implicit all-users role. */
+	static Set<String> withAllRole(Set<String> effectiveRoles) {
+		if (effectiveRoles != null && effectiveRoles.contains("$all"))
+			return effectiveRoles;
+		Set<String> result = new java.util.HashSet<>();
+		if (effectiveRoles != null)
+			result.addAll(effectiveRoles);
+		result.add("$all");
+		return result;
 	}
 
 	static Set<String> userEffectiveRoles(User user) {
