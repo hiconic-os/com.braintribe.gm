@@ -67,6 +67,30 @@ ergibt:
 
 Die ausführliche Semantik steht in `hiconic-template-system.md`, Abschnitt `15.1 Whitespace handling`.
 
+## HTML als strukturiertes Template
+
+`TemplateFactories.html().withRoot(...).parseHtml(source)` liest HTML über einen DOM-Parser und führt danach die normale modellierte Template-Evaluation aus. Anweisungen bleiben als sichtbarer Text im HTML; besondere `data-*`-Attribute sind nicht erforderlich. Der DOM-Schritt verbindet auch Ausdrücke, die ein WYSIWYG-Editor auf mehrere Inline-Textknoten verteilt hat.
+
+Ein Listeneintrag, der ausschließlich `%(for-each ...)` beziehungsweise `%(end)` enthält, dient als sichtbares Steuer-Item und erscheint nicht im Ergebnis. Die `ListItem`-Promotion mit `scaffold: true` wird dafür automatisch ergänzt:
+
+```html
+<ul>
+  <li>%(for-each input.lines line)</li>
+  <li>${line.product}</li>
+  <li>%(end)</li>
+</ul>
+```
+
+Bei Tabellen ist der Geltungsbereich mehrdeutig. Daher muss das erste Steuer-Element `Row` oder `Cell` ausdrücklich nennen. Die Opening- und Closing-Elemente sind nur Gerüste und werden aus dem Ergebnis entfernt:
+
+```html
+<tbody>
+  <tr><td>%(for-each input.lines line promote: (Row scaffold: true))</td></tr>
+  <tr><td>${line.product}</td></tr>
+  <tr><td>%(end)</td></tr>
+</tbody>
+```
+
 ## Build
 
 `hc` muss im `PATH` liegen. Nur geänderte installierbare Projekte installieren; Testprojekte werden nie installiert.

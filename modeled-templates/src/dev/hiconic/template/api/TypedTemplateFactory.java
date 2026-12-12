@@ -25,6 +25,7 @@ import dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry;
 import dev.hiconic.template.impl.ModeledTemplate;
 import dev.hiconic.template.impl.parser.StandardTemplateApiResolver;
 import dev.hiconic.template.impl.parser.StandardTemplateParser;
+import dev.hiconic.template.impl.html.HtmlDomTemplate;
 import dev.hiconic.template.model.core.TemplateNode;
 import dev.hiconic.template.model.core.TemplateEvaluationDefaults;
 
@@ -62,6 +63,11 @@ public final class TypedTemplateFactory<I> {
 
 	public Maybe<Template<I>> parse(String source) {
 		return parse(new dev.hiconic.template.impl.parser.StringTemplateSource(Objects.requireNonNull(source, "source")));
+	}
+
+	/** Parse an HTML document through its DOM so structural loops can use visible steering elements. */
+	public Maybe<Template<I>> parseHtml(String source) {
+		return parse(HtmlDomTemplate.expand(Objects.requireNonNull(source, "source")));
 	}
 
 	/**
