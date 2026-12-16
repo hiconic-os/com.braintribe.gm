@@ -4,10 +4,10 @@ package dev.hiconic.template.impl.node;
  * Internal non-error control-flow signal. It must only be consumed by evaluators
  * whose model type declares the matching flow-control capability.
  */
-final class FlowControlSignal extends RuntimeException {
+public final class FlowControlSignal extends RuntimeException {
 	private static final long serialVersionUID = 1L;
 
-	enum Kind { BREAK, CONTINUE }
+	public enum Kind { BREAK, CONTINUE }
 
 	private final Kind kind;
 
@@ -16,15 +16,15 @@ final class FlowControlSignal extends RuntimeException {
 		this.kind = kind;
 	}
 
-	Kind kind() {
+	public Kind kind() {
 		return kind;
 	}
 
-	static FlowControlSignal breakSignal() {
+	public static FlowControlSignal breakSignal() {
 		return new FlowControlSignal(Kind.BREAK);
 	}
 
-	static FlowControlSignal continueSignal() {
+	public static FlowControlSignal continueSignal() {
 		return new FlowControlSignal(Kind.CONTINUE);
 	}
 }

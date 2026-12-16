@@ -28,7 +28,7 @@ public class TypeOfEvaluator implements VdEvaluator<TypeOf, TypeReference> {
 
 	@Override
 	public Reason complete(ValidationContext context, TypeOf descriptor) {
-		GenericModelType input = context.getType(descriptor, UnaryOperation.operand);
+		GenericModelType input = context.getType(descriptor, descriptor.entityType().findProperty("operand"));
 		if (input == null) return InvalidArgument.create("TypeOf operand type is unknown");
 		descriptor.setInputType(DefinitionTools.type(input.getTypeSignature()));
 		descriptor.setTypeSignature(TypeReference.T.getTypeSignature());

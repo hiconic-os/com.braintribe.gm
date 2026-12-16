@@ -11,10 +11,12 @@ import dev.hiconic.template.impl.parser.TemplateTypeNameResolver;
 public class TemplateTypeNameResolverTest {
 	@Test
 	public void derivesStableLowerKebabAliases() {
+		assertEquals("javaStrEsc", TemplateTypeNameResolver.toLowerCamelCase("JavaStrEsc"));
+		assertTrue(TemplateTypeNameResolver.isLowerCamelCase("javaStrEsc"));
 		assertEquals("add", TemplateTypeNameResolver.toLowerKebabCase("Add"));
 		assertEquals("for-each", TemplateTypeNameResolver.toLowerKebabCase("ForEach"));
-		assertEquals("java-literal-escape", TemplateTypeNameResolver.toLowerKebabCase("JavaLiteralEscape"));
-		assertEquals("url-component-escape", TemplateTypeNameResolver.toLowerKebabCase("URLComponentEscape"));
+		assertEquals("java-str-esc", TemplateTypeNameResolver.toLowerKebabCase("JavaStrEsc"));
+		assertEquals("url-esc", TemplateTypeNameResolver.toLowerKebabCase("UrlEsc"));
 	}
 
 	@Test

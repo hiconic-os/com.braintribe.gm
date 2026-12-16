@@ -13,6 +13,7 @@ import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 
 import dev.hiconic.template.impl.parser.StringTemplateSource;
+import dev.hiconic.template.api.TemplateSyntaxDialect;
 
 /** DOM front end for visible HTML template instructions and structural scaffolds. */
 public final class HtmlDomTemplate {
@@ -26,14 +27,18 @@ public final class HtmlDomTemplate {
     }
 
     public static String expand(String source) {
+        return expand(source, TemplateSyntaxDialect.CLASSIC);
+    }
+
+    public static String expand(String source, TemplateSyntaxDialect dialect) {
         boolean fragmented = hasFragmentedMarker(source);
-        if ((!fragmented && !source.contains("%(")) || !source.contains("<")) return source;
+        if ((!fragmented && !source.contains("%(") && !source.contains("%{")) || !source.contains("<")) return source;
         List<String> markers = new ArrayList<>();
         Document document = Jsoup.parseBodyFragment(source);
         document.outputSettings().prettyPrint(false);
         normalizeFragments(document.body(), markers);
         if (!fragmented && !hasTypedControl(document.body(), markers)) return source;
-        String expanded = children(document.body(), markers);
+        String expanded = children(document.body(), markers, dialect == TemplateSyntaxDialect.MODERN);
         for (int i = 0; i < markers.size(); i++)
             expanded = expanded.replace(token(i), markers.get(i));
         return expanded;
@@ -140,7 +145,7 @@ public final class HtmlDomTemplate {
 
     private record Control(String instruction, Scope scope, boolean closing) {}
 
-    private static String children(Element parent, List<String> markers) {
+    private static String children(Element parent, List<String> markers, boolean modern) {
         StringBuilder out = new StringBuilder();
         List<Scope> open = new ArrayList<>();
         for (Node node : parent.childNodes()) {
@@ -149,7 +154,7 @@ public final class HtmlDomTemplate {
                 continue;
             }
             Scope expectedClose = open.isEmpty() ? null : open.get(open.size() - 1);
-            Control control = control(element, markers, expectedClose);
+            Control control = control(element, markers, expectedClose, modern);
             if (control != null) {
                 out.append("%(").append(control.instruction()).append(")");
                 if (control.closing()) {
@@ -160,23 +165,23 @@ public final class HtmlDomTemplate {
                 } else open.add(control.scope());
                 continue;
             }
-            out.append(element(element, markers));
+            out.append(element(element, markers, modern));
         }
         if (!open.isEmpty())
             throw new IllegalArgumentException("Unclosed HTML structural loop in <" + parent.normalName() + ">");
         return out.toString();
     }
 
-    private static String element(Element element, List<String> markers) {
+    private static String element(Element element, List<String> markers, boolean modern) {
         Element shell = element.clone().empty();
         String serialized = shell.outerHtml();
         String closing = "</" + element.tagName() + ">";
         int boundary = serialized.lastIndexOf(closing);
         return boundary < 0 ? serialized : serialized.substring(0, boundary)
-                + children(element, markers) + serialized.substring(boundary);
+                + children(element, markers, modern) + serialized.substring(boundary);
     }
 
-    private static Control control(Element element, List<String> markers, Scope expectedClose) {
+    private static Control control(Element element, List<String> markers, Scope expectedClose, boolean modern) {
         Scope host = hostScope(element);
         if (host == null) return null;
         String instruction = markerOnlyInstruction(element, markers);
@@ -188,7 +193,12 @@ public final class HtmlDomTemplate {
             throw new IllegalArgumentException("Ambiguous or unmatched HTML structural closing in <"
                     + element.normalName() + ">");
         }
-        if (!instruction.startsWith("for-each ")) return null;
+        if (modern && instruction.startsWith("forEach "))
+            instruction = "for-each " + instruction.substring("forEach ".length());
+        if (modern && instruction.startsWith("forEach("))
+            instruction = "for-each(" + instruction.substring("forEach(".length());
+        boolean modernCall = modern && instruction.startsWith("for-each(");
+        if (!modernCall && !instruction.startsWith("for-each ")) return null;
         Matcher promotion = PROMOTION.matcher(instruction);
         Scope requested;
         if (promotion.find()) requested = Scope.valueOf(promotion.group(1).replaceAll("([a-z])([A-Z])", "$1_$2").toUpperCase());
@@ -206,7 +216,10 @@ public final class HtmlDomTemplate {
             if (promotion.group(2) == null)
                 instruction = instruction.substring(0, promotion.end() - 1) + " scaffold: true"
                         + instruction.substring(promotion.end() - 1);
-        } else instruction += " promote: (ListItem scaffold: true)";
+        } else if (modernCall)
+            instruction = instruction.substring(0, instruction.length() - 1)
+                    + ", promote: (ListItem scaffold: true))";
+        else instruction += " promote: (ListItem scaffold: true)";
         return new Control(instruction, host, false);
     }
 

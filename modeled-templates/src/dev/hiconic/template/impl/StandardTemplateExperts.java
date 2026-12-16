@@ -77,23 +77,23 @@ import dev.hiconic.template.model.core.instr.RenderTemplate;
 import dev.hiconic.template.model.core.instr.Set;
 import dev.hiconic.template.model.core.instr.Switch;
 import dev.hiconic.template.model.core.instr.While;
-import dev.hiconic.template.model.core.output.CssEscape;
+import dev.hiconic.template.model.core.output.CssEsc;
 import dev.hiconic.template.model.core.output.CssOutput;
 import dev.hiconic.template.model.core.output.FormatDate;
 import dev.hiconic.template.model.core.output.FormatNumber;
 import dev.hiconic.template.model.core.output.HtmlEsc;
 import dev.hiconic.template.model.core.output.HtmlOutput;
-import dev.hiconic.template.model.core.output.JavaLiteralEscape;
+import dev.hiconic.template.model.core.output.JavaStrEsc;
 import dev.hiconic.template.model.core.output.JavaLiteralOutput;
-import dev.hiconic.template.model.core.output.JavaScriptEscape;
+import dev.hiconic.template.model.core.output.JsStrEsc;
 import dev.hiconic.template.model.core.output.JavaScriptOutput;
-import dev.hiconic.template.model.core.output.JsonEscape;
+import dev.hiconic.template.model.core.output.JsonEsc;
 import dev.hiconic.template.model.core.output.JsonOutput;
-import dev.hiconic.template.model.core.output.NoEscape;
+import dev.hiconic.template.model.core.output.NoEsc;
 import dev.hiconic.template.model.core.output.RawOutput;
-import dev.hiconic.template.model.core.output.UrlComponentEscape;
+import dev.hiconic.template.model.core.output.UrlEsc;
 import dev.hiconic.template.model.core.output.UrlComponentOutput;
-import dev.hiconic.template.model.core.output.XmlEscape;
+import dev.hiconic.template.model.core.output.XmlEsc;
 import dev.hiconic.template.model.core.output.XmlOutput;
 import dev.hiconic.template.model.core.vd.Add;
 import dev.hiconic.template.model.core.vd.And;
@@ -132,6 +132,7 @@ public final class StandardTemplateExperts {
 		registerNodes(registry);
 		registerConversions(registry);
 		registerValueDescriptors(registry);
+		StandardMemberFunctions.register(registry);
 	}
 
 	public static void registerHtml(TemplateExpertRegistry registry) {
@@ -171,27 +172,27 @@ public final class StandardTemplateExperts {
 
 	public static void registerXmlDefaults(TemplateExpertRegistry registry) {
 		registerDateDefaults(registry);
-		registry.registerDefaultConversion(XmlEscape.T, SimpleTypes.TYPE_STRING, XmlOutput.T, new XmlEscaper());
+		registry.registerDefaultConversion(XmlEsc.T, SimpleTypes.TYPE_STRING, XmlOutput.T, new XmlEscaper());
 	}
 
 	public static void registerJsonDefaults(TemplateExpertRegistry registry) {
 		registerDateDefaults(registry);
-		registry.registerDefaultConversion(JsonEscape.T, SimpleTypes.TYPE_STRING, JsonOutput.T, new JsonEscaper());
+		registry.registerDefaultConversion(JsonEsc.T, SimpleTypes.TYPE_STRING, JsonOutput.T, new JsonEscaper());
 	}
 
 	public static void registerCssDefaults(TemplateExpertRegistry registry) {
 		registerDateDefaults(registry);
-		registry.registerDefaultConversion(CssEscape.T, SimpleTypes.TYPE_STRING, CssOutput.T, new CssEscaper());
+		registry.registerDefaultConversion(CssEsc.T, SimpleTypes.TYPE_STRING, CssOutput.T, new CssEscaper());
 	}
 
 	public static void registerJavaScriptDefaults(TemplateExpertRegistry registry) {
 		registerDateDefaults(registry);
-		registry.registerDefaultConversion(JavaScriptEscape.T, SimpleTypes.TYPE_STRING, JavaScriptOutput.T, new JavaScriptEscaper());
+		registry.registerDefaultConversion(JsStrEsc.T, SimpleTypes.TYPE_STRING, JavaScriptOutput.T, new JavaScriptEscaper());
 	}
 
 	public static void registerUrlComponentDefaults(TemplateExpertRegistry registry) {
 		registerDateDefaults(registry);
-		registry.registerDefaultConversion(UrlComponentEscape.T, SimpleTypes.TYPE_STRING, UrlComponentOutput.T, new UrlComponentEscaper());
+		registry.registerDefaultConversion(UrlEsc.T, SimpleTypes.TYPE_STRING, UrlComponentOutput.T, new UrlComponentEscaper());
 	}
 
 	/**
@@ -201,7 +202,7 @@ public final class StandardTemplateExperts {
 	 */
 	public static void registerTextDefaults(TemplateExpertRegistry registry) {
 		registerDateDefaults(registry);
-		registry.registerDefaultConversion(NoEscape.T, SimpleTypes.TYPE_STRING, RawOutput.T, new NoEscapeConversion());
+		registry.registerDefaultConversion(NoEsc.T, SimpleTypes.TYPE_STRING, RawOutput.T, new NoEscapeConversion());
 	}
 
 	private static void registerNodes(TemplateExpertRegistry registry) {
@@ -218,6 +219,8 @@ public final class StandardTemplateExperts {
 		registry.registerEvaluator(Repeat.T, new RepeatEvaluator());
 		registry.registerEvaluator(RenderTemplate.T, new RenderTemplateEvaluator());
 		registry.registerEvaluator(Set.T, new SetEvaluator());
+		registry.registerEvaluator(dev.hiconic.template.model.core.instr.EvaluateExpression.T,
+				new dev.hiconic.template.impl.node.EvaluateExpressionEvaluator());
 		registry.registerEvaluator(dev.hiconic.template.model.core.instr.Append.T, new CollectionMutationEvaluator<>());
 		registry.registerEvaluator(dev.hiconic.template.model.core.instr.Insert.T, new CollectionMutationEvaluator<>());
 		registry.registerEvaluator(dev.hiconic.template.model.core.instr.Add.T, new CollectionMutationEvaluator<>());
@@ -234,13 +237,13 @@ public final class StandardTemplateExperts {
 
 	private static void registerConversions(TemplateExpertRegistry registry) {
 		registry.registerConversion(HtmlEsc.T, SimpleTypes.TYPE_STRING, HtmlOutput.T, new HtmlEscaper());
-		registry.registerConversion(XmlEscape.T, SimpleTypes.TYPE_STRING, XmlOutput.T, new XmlEscaper());
-		registry.registerConversion(JavaLiteralEscape.T, SimpleTypes.TYPE_STRING, JavaLiteralOutput.T, new JavaLiteralEscaper());
-		registry.registerConversion(JavaScriptEscape.T, SimpleTypes.TYPE_STRING, JavaScriptOutput.T, new JavaScriptEscaper());
-		registry.registerConversion(JsonEscape.T, SimpleTypes.TYPE_STRING, JsonOutput.T, new JsonEscaper());
-		registry.registerConversion(CssEscape.T, SimpleTypes.TYPE_STRING, CssOutput.T, new CssEscaper());
-		registry.registerConversion(UrlComponentEscape.T, SimpleTypes.TYPE_STRING, UrlComponentOutput.T, new UrlComponentEscaper());
-		registry.registerConversion(NoEscape.T, SimpleTypes.TYPE_STRING, RawOutput.T, new NoEscapeConversion());
+		registry.registerConversion(XmlEsc.T, SimpleTypes.TYPE_STRING, XmlOutput.T, new XmlEscaper());
+		registry.registerConversion(JavaStrEsc.T, SimpleTypes.TYPE_STRING, JavaLiteralOutput.T, new JavaLiteralEscaper());
+		registry.registerConversion(JsStrEsc.T, SimpleTypes.TYPE_STRING, JavaScriptOutput.T, new JavaScriptEscaper());
+		registry.registerConversion(JsonEsc.T, SimpleTypes.TYPE_STRING, JsonOutput.T, new JsonEscaper());
+		registry.registerConversion(CssEsc.T, SimpleTypes.TYPE_STRING, CssOutput.T, new CssEscaper());
+		registry.registerConversion(UrlEsc.T, SimpleTypes.TYPE_STRING, UrlComponentOutput.T, new UrlComponentEscaper());
+		registry.registerConversion(NoEsc.T, SimpleTypes.TYPE_STRING, RawOutput.T, new NoEscapeConversion());
 		registry.registerConversion(FormatDate.T, SimpleTypes.TYPE_DATE, SimpleTypes.TYPE_STRING, new FormatDateConversion());
 		registerNumberConversions(registry, false);
 	}
@@ -268,6 +271,44 @@ public final class StandardTemplateExperts {
 	}
 
 	private static void registerValueDescriptors(TemplateExpertRegistry registry) {
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.ExpressionBlock.T,
+				new dev.hiconic.template.impl.vd.ExpressionBlockEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.Bind.T,
+				new dev.hiconic.template.impl.vd.BindEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.TernaryConditional.T,
+				new dev.hiconic.template.impl.vd.TernaryConditionalEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.If.T,
+				new dev.hiconic.template.impl.vd.IfEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.Each.T,
+				new dev.hiconic.template.impl.vd.EachEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.EmitValue.T,
+				new dev.hiconic.template.impl.vd.EmitValueEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.MapValue.T,
+				new dev.hiconic.template.impl.vd.MapValueEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.WhileValue.T,
+				new dev.hiconic.template.impl.vd.WhileValueEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.RepeatValue.T,
+				new dev.hiconic.template.impl.vd.RepeatValueEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.SwitchValue.T,
+				new dev.hiconic.template.impl.vd.SwitchValueEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.LoopBreak.T,
+				new dev.hiconic.template.impl.vd.LoopControlEvaluator<>());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.LoopContinue.T,
+				new dev.hiconic.template.impl.vd.LoopControlEvaluator<>());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.Assign.T,
+				new dev.hiconic.template.impl.vd.AssignEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.AppendValue.T,
+				new dev.hiconic.template.impl.vd.CollectionEditEvaluator<>());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.InsertValue.T,
+				new dev.hiconic.template.impl.vd.CollectionEditEvaluator<>());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.AddToSet.T,
+				new dev.hiconic.template.impl.vd.CollectionEditEvaluator<>());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.PutValue.T,
+				new dev.hiconic.template.impl.vd.CollectionEditEvaluator<>());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.RemoveValue.T,
+				new dev.hiconic.template.impl.vd.CollectionEditEvaluator<>());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.RemoveAtValue.T,
+				new dev.hiconic.template.impl.vd.CollectionEditEvaluator<>());
 		registry.registerVdEvaluator(And.T, new AndEvaluator());
 		registry.registerVdEvaluator(Or.T, new OrEvaluator());
 		registry.registerVdEvaluator(Not.T, new NotEvaluator());
@@ -288,13 +329,13 @@ public final class StandardTemplateExperts {
 		registry.registerVdEvaluator(Multiply.T, new MultiplyEvaluator());
 		registry.registerVdEvaluator(Divide.T, new DivideEvaluator());
 		registry.registerVdEvaluator(HtmlEsc.T, new ConversionEvaluator<>(registry));
-		registry.registerVdEvaluator(XmlEscape.T, new ConversionEvaluator<>(registry));
-		registry.registerVdEvaluator(JavaLiteralEscape.T, new ConversionEvaluator<>(registry));
-		registry.registerVdEvaluator(JavaScriptEscape.T, new ConversionEvaluator<>(registry));
-		registry.registerVdEvaluator(JsonEscape.T, new ConversionEvaluator<>(registry));
-		registry.registerVdEvaluator(CssEscape.T, new ConversionEvaluator<>(registry));
-		registry.registerVdEvaluator(UrlComponentEscape.T, new ConversionEvaluator<>(registry));
-		registry.registerVdEvaluator(NoEscape.T, new ConversionEvaluator<>(registry));
+		registry.registerVdEvaluator(XmlEsc.T, new ConversionEvaluator<>(registry));
+		registry.registerVdEvaluator(JavaStrEsc.T, new ConversionEvaluator<>(registry));
+		registry.registerVdEvaluator(JsStrEsc.T, new ConversionEvaluator<>(registry));
+		registry.registerVdEvaluator(JsonEsc.T, new ConversionEvaluator<>(registry));
+		registry.registerVdEvaluator(CssEsc.T, new ConversionEvaluator<>(registry));
+		registry.registerVdEvaluator(UrlEsc.T, new ConversionEvaluator<>(registry));
+		registry.registerVdEvaluator(NoEsc.T, new ConversionEvaluator<>(registry));
 		registry.registerVdEvaluator(FormatDate.T, new ConversionEvaluator<>(registry));
 		registry.registerVdEvaluator(FormatNumber.T, new ConversionEvaluator<>(registry));
 		registry.registerVdEvaluator(Cast.T, new CastEvaluator());

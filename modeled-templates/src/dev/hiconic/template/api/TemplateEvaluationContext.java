@@ -29,6 +29,7 @@ public interface TemplateEvaluationContext {
 	}
 	void withVariables(Map<String, Object> variables, Runnable evaluation);
 	void withSymbolVariables(Map<Symbol, Object> variables, Runnable evaluation);
+	void withMutableSymbolVariables(Map<Symbol, Object> variables, Runnable evaluation);
 	void declareVariable(String name, Object value);
 	void declareVariable(Symbol symbol, Object value);
 	void declareReadonlyVariable(String name, Object value);

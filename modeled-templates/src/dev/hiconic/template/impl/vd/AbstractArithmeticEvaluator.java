@@ -26,6 +26,10 @@ abstract class AbstractArithmeticEvaluator<V extends ArithmeticOperation> implem
 	}
 
 	protected GenericModelType resultType(GenericModelType leftType, GenericModelType rightType) {
+		return numericResultType(leftType, rightType);
+	}
+
+	static GenericModelType numericResultType(GenericModelType leftType, GenericModelType rightType) {
 		return numericRank(leftType) >= numericRank(rightType) ? leftType : rightType;
 	}
 

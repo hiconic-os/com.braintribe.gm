@@ -4,9 +4,9 @@ import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 
 import com.braintribe.model.generic.annotation.meta.PositionalArguments;
-import dev.hiconic.template.model.core.vd.UnaryOperation;
+import dev.hiconic.template.model.core.vd.StringUnaryOperation;
 
 @PositionalArguments("operand")
-public interface CssEscape extends UnaryOperation {
-	EntityType<CssEscape> T = EntityTypes.T(CssEscape.class);
+public interface JsonEsc extends StringUnaryOperation {
+	EntityType<JsonEsc> T = EntityTypes.T(JsonEsc.class);
 }

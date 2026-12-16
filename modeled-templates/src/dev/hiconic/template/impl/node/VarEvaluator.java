@@ -32,7 +32,7 @@ public class VarEvaluator implements TemplateNodeEvaluator<Var> {
 			if (inferred == null) return InvalidArgument.create("Cannot infer Var type without a typed value");
 			node.setType(dev.hiconic.template.impl.parser.DefinitionTools.type(inferred.getTypeSignature()));
 		}
-		VariableDefinition definition = variable(node.getSymbol().getName(), node.getType().getTypeSignature(), true);
+		VariableDefinition definition = variable(node.getSymbol().getName(), node.getType().getTypeSignature(), node.getMutable());
 		definition.setSymbol(node.getSymbol());
 		node.setVariableDefinitions(List.of(definition));
 		return validate(context, node);

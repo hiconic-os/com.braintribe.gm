@@ -4,11 +4,15 @@ import com.braintribe.gm.model.reason.Maybe;
 import com.braintribe.model.generic.reflection.SimpleTypes;
 import com.braintribe.model.generic.reflection.GenericModelType;
 import com.braintribe.model.processing.meta.cmd.builders.PropertyMdResolver;
+import dev.hiconic.template.model.core.vd.UnaryOperation;
 
 import dev.hiconic.template.model.parse.TextRange;
 
 public interface TemplateValueExpressionResolver {
 	Maybe<ParsedValueExpression> resolveValue(String expression, TextRange range);
+
+	default void recordOutputConversionInput(UnaryOperation conversion, GenericModelType inputType) {
+	}
 
 	default PropertyMdResolver outputPropertyMetadata(ParsedValueExpression value) {
 		return null;

@@ -10,6 +10,7 @@ import dev.hiconic.template.api.TemplateNodeEvaluator;
 import dev.hiconic.template.api.ValidationContext;
 import dev.hiconic.template.model.core.OutputNode;
 import dev.hiconic.template.model.core.output.Output;
+import dev.hiconic.template.model.core.output.Neutral;
 
 public class OutputNodeEvaluator implements TemplateNodeEvaluator<OutputNode> {
 	@Override
@@ -18,7 +19,7 @@ public class OutputNodeEvaluator implements TemplateNodeEvaluator<OutputNode> {
 		Output output = descriptor == null ? node.getOutput() : (Output) context.evaluate(descriptor);
 		// Sink-agnostic: the context decides how to emit (text append, document run, ...). The
 		// admissible output kinds for the active sink are enforced at validation time.
-		if (output != null)
+		if (output != null && !(output instanceof Neutral))
 			context.emit(output);
 	}
 
@@ -36,6 +37,7 @@ public class OutputNodeEvaluator implements TemplateNodeEvaluator<OutputNode> {
 			return null;
 
 		GenericModelType supported = context.supportedOutputType();
+		if (type == Neutral.T) return null;
 		if (!supported.isAssignableFrom(type))
 			return InvalidArgument.create("The active output sink does not support " + type.getTypeSignature()
 					+ " (it supports " + supported.getTypeSignature() + ")");

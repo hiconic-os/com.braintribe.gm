@@ -1,6 +1,7 @@
 package dev.hiconic.template;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -24,7 +25,14 @@ import com.braintribe.model.processing.meta.oracle.BasicModelOracle;
 import dev.hiconic.template.api.Template;
 import dev.hiconic.template.api.TemplateFactories;
 import dev.hiconic.template.api.TemplateFactory;
+import dev.hiconic.template.api.TemplateSyntaxDialect;
 import dev.hiconic.template.api.TemplateDefaults;
+import dev.hiconic.template.api.ExpressionFormExpert;
+import dev.hiconic.template.impl.parser.StandardExpressionFormSemantics;
+import dev.hiconic.template.model.core.ExpressionFormDefinition;
+import dev.hiconic.template.model.core.DirectiveFormDefinition;
+import dev.hiconic.template.model.core.instr.ForEach;
+import dev.hiconic.template.model.core.vd.ExpressionBlock;
 import dev.hiconic.template.model.core.SequenceNode;
 import dev.hiconic.template.model.evaluation.NullPathElement;
 import dev.hiconic.template.model.evaluation.PathEvaluationError;
@@ -32,9 +40,422 @@ import dev.hiconic.template.model.parse.TemplateParseError;
 import dev.hiconic.template.test.model.ConstraintFixture;
 import dev.hiconic.template.test.model.TestAddress;
 import dev.hiconic.template.test.model.TestPerson;
+import dev.hiconic.template.test.model.TestPersonMemberName;
+import dev.hiconic.template.test.model.TestPersonMemberRead;
 import dev.hiconic.template.test.model.TemplateTestInput;
 
 public class TemplateApiTest {
+	@Test
+	public void modeledMemberFunctionsBindReceiverAndCollectionTypeVariables() {
+		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TestPerson.T);
+		var text = modern.parse("${input.name.length()} / ${input.name.contains(\"Ada\") ? \"yes\" : \"no\"}");
+		assertTrue(text.isSatisfied() ? "" : text.whyUnsatisfied().stringify(), text.isSatisfied());
+		TestPerson person = TestPerson.T.create(); person.setName("Ada");
+		assertEquals("3 / yes", text.get().evaluateToString(person));
+		assertEquals("yes", modern.parse("${input.name.contains(text: \"Ada\") ? \"yes\" : \"no\"}").get()
+				.evaluateToString(person));
+		var list = modern.parse("${let values: list<string> = [\"one\"]; values.add(\"two\"); values.get(1)}");
+		assertTrue(list.isSatisfied() ? "" : list.whyUnsatisfied().stringify(), list.isSatisfied());
+		assertEquals("two", list.get().evaluateToString(person));
+		assertEquals("one", modern.parse("${let values: list<string> = [\"one\"]; values.insert(0, \"zero\"); values.remove(\"zero\"); values[0]}")
+				.get().evaluateToString(person));
+		var map = modern.parse("${let values: map<string, integer> = {\"one\": 1}; values.put(\"two\", 2); values.get(\"two\")}");
+		assertTrue(map.isSatisfied() ? "" : map.whyUnsatisfied().stringify(), map.isSatisfied());
+		assertEquals("2", map.get().evaluateToString(person));
+		var indexedList = modern.parse("${let values: list<string> = [\"one\"]; values[0] = \"two\"; values[0]}");
+		assertTrue(indexedList.isSatisfied() ? "" : indexedList.whyUnsatisfied().stringify(), indexedList.isSatisfied());
+		assertEquals("two", indexedList.get().evaluateToString(person));
+		var indexedMap = modern.parse("${let values: map<string, integer> = {}; values[\"one\"] = 7; values[\"one\"]}");
+		assertTrue(indexedMap.isSatisfied() ? "" : indexedMap.whyUnsatisfied().stringify(), indexedMap.isSatisfied());
+		assertEquals("7", indexedMap.get().evaluateToString(person));
+		assertEquals("2", modern.parse("${let n = -2; n.abs()}").get().evaluateToString(person));
+		assertEquals("2", modern.parse("${let labels: set<string> = [\"one\"]; labels.add(\"two\"); labels.size()}").get().evaluateToString(person));
+		assertTrue(modern.parse("${size(input.tags)}").isUnsatisfied());
+		assertTrue(modern.parse("${(append input.tags \"x\")}").isUnsatisfied());
+		assertTrue(modern.parse("${contains(input.tags, \"x\")}").isUnsatisfied());
+		assertTrue(modern.parse("${listAdd(input.tags, \"x\")}").isUnsatisfied());
+		assertFalse(modern.registry().valueDescriptorTypes().contains(dev.hiconic.template.model.core.vd.member.ListAdd.T));
+		assertTrue(modern.parse("${input.name.contains(1)}").isUnsatisfied());
+		assertTrue(modern.parse("${input.name.contains()}").isUnsatisfied());
+		assertTrue(modern.parse("${let values: list<string> = [\"one\"]; values[0] = 3}").isUnsatisfied());
+		var custom = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.configure(registry -> {
+					var definition = dev.hiconic.template.model.core.MemberFunctionDefinition.T.create();
+					definition.setFunctionId("test.person.name"); definition.setName("name");
+					definition.setReceiverType(dev.hiconic.template.api.MemberFunctionTypes.exact(TestPerson.T.getTypeSignature()));
+					definition.setResultType(dev.hiconic.template.api.MemberFunctionTypes.exact("string"));
+					definition.setParameters(java.util.List.of());
+					definition.setReceiverProperty("receiver");
+					registry.registerMemberFunction(TestPersonMemberName.T, definition,
+							(context, call) -> Maybe.complete("person:" + call.getReceiver().getName()));
+					var read = dev.hiconic.template.model.core.MemberFunctionDefinition.T.create();
+					read.setFunctionId("test.person.index.read"); read.setName("get"); read.setOperator("[]");
+					read.setReceiverType(dev.hiconic.template.api.MemberFunctionTypes.exact(TestPerson.T.getTypeSignature()));
+					read.setResultType(dev.hiconic.template.api.MemberFunctionTypes.exact("string"));
+					var key = dev.hiconic.template.model.core.MemberFunctionParameter.T.create();
+					key.setName("key"); key.setPropertyName("key"); key.setType(dev.hiconic.template.api.MemberFunctionTypes.exact("string"));
+					read.setParameters(java.util.List.of(key));
+					read.setReceiverProperty("receiver"); read.setOperatorProperties(java.util.List.of("key"));
+					registry.registerMemberFunction(TestPersonMemberRead.T, read, (context, call) ->
+							Maybe.complete(call.getKey().equals("name") ? call.getReceiver().getName() : null));
+				}).withRoot(TestPerson.T);
+		assertEquals("person:Ada / Ada", custom.parse("${input.name()} / ${input.name}").get().evaluateToString(person));
+		assertEquals("Ada", custom.parse("${input[\"name\"]}").get().evaluateToString(person));
+	}
+	@Test
+	public void modernTypedLiteralsUseTheExistingModelTypes() {
+		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TestPerson.T);
+		var inferred = modern.parse("${const person: TestPerson = { name: \"Ada\", address: { city: \"Berlin\" }, tags: [\"one\", \"two\"] }; person.address.city}");
+		assertTrue(inferred.isSatisfied() ? "" : inferred.whyUnsatisfied().stringify(), inferred.isSatisfied());
+		assertEquals("Berlin", inferred.get().evaluateToString(TestPerson.T.create()));
+
+		var explicit = modern.parse("${const person = TestPerson { name: \"Ada\", address: TestAddress { city: \"Berlin\" } }; person.name}");
+		assertTrue(explicit.isSatisfied() ? "" : explicit.whyUnsatisfied().stringify(), explicit.isSatisfied());
+		assertEquals("Ada", explicit.get().evaluateToString(TestPerson.T.create()));
+
+		var collections = modern.parse("${const labels: list<string> = [\"one\", \"two\"]; labels[1]}");
+		assertTrue(collections.isSatisfied() ? "" : collections.whyUnsatisfied().stringify(), collections.isSatisfied());
+		assertEquals("two", collections.get().evaluateToString(TestPerson.T.create()));
+		var map = modern.parse("${const prices: map<string, integer> = { \"book\": 12, \"pen\": 3 }; prices[\"pen\"]}");
+		assertTrue(map.isSatisfied() ? "" : map.whyUnsatisfied().stringify(), map.isSatisfied());
+		assertEquals("3", map.get().evaluateToString(TestPerson.T.create()));
+		var scopedMap = modern.parse("${const prices: map<string, integer> = { \"book\": 12 }; prices[\"book\"]}");
+		assertTrue(scopedMap.isSatisfied() ? "" : scopedMap.whyUnsatisfied().stringify(), scopedMap.isSatisfied());
+		assertEquals("12", scopedMap.get().evaluateToString(TestPerson.T.create()));
+		var set = modern.parse("${const labels: set<string> = [\"new\", \"reviewed\"]; \"ok\"}");
+		assertTrue(set.isSatisfied() ? "" : set.whyUnsatisfied().stringify(), set.isSatisfied());
+		assertEquals("ok", set.get().evaluateToString(TestPerson.T.create()));
+		assertTrue(modern.parse("${const person: TestPerson = { name: 7 }; person.name}").isUnsatisfied());
+	}
+
+	@Test
+	public void modernFunctionCallsShareTheClassicModelAndKeepThePipe() {
+		var classic = TemplateFactories.text().withRoot(String.class);
+		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
+		var legacy = classic.parse("${(add 2 (add 1 2))}");
+		var contemporary = modern.parse("${add(2, add(1, 2))}");
+		assertTrue(contemporary.isSatisfied() ? "" : contemporary.whyUnsatisfied().stringify(), contemporary.isSatisfied());
+		assertEquals(legacy.get().rootNode().entityType(), contemporary.get().rootNode().entityType());
+		assertEquals("5", contemporary.get().evaluateToString("ignored"));
+		assertEquals("5", modern.parse("${2 | add(3)}").get().evaluateToString("ignored"));
+		assertEquals("5", modern.parse("${add(left: 2, right: 3)}").get().evaluateToString("ignored"));
+		assertEquals("ignored", modern.parse("${input}").get().evaluateToString("ignored"));
+		assertTrue(classic.parse("${add(2, 3)}").isUnsatisfied());
+	}
+
+	@Test
+	public void modernOperatorsBlocksAndControlForms() {
+		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
+		assertEquals("7", modern.parse("${1 + 2 * 3}").get().evaluateToString("ignored"));
+		assertEquals("Hello world", modern.parse("${\"Hello \" + \"world\"}").get().evaluateToString("ignored"));
+		assertEquals("Items: 3", modern.parse("${\"Items: \" + 3}").get().evaluateToString("ignored"));
+		assertEquals("world!", modern.parse("${input + \"!\"}").get().evaluateToString("world"));
+		assertEquals("Hello Ada", modern.parse("${concat(\"Hello\", \" \", \"Ada\")}").get().evaluateToString("ignored"));
+		assertTrue(modern.parse("${\"items: \" + list<string>[\"a\"]}").isUnsatisfied());
+		assertEquals("9", modern.parse("${(1 + 2) * 3}").get().evaluateToString("ignored"));
+		assertEquals("true", modern.parse("${(2 > 1) && (3 < 4) ? \"true\" : \"false\"}").get().evaluateToString("ignored"));
+		assertEquals("false", modern.parse("${!true ? \"true\" : \"false\"}").get().evaluateToString("ignored"));
+		assertEquals("3", modern.parse("${false ? 2 : 3}").get().evaluateToString("ignored"));
+		assertTrue(modern.parse("${if(false, 2, 3)}").isUnsatisfied());
+		assertEquals("x", modern.parse("${if (true) { emit(\"x\"); }}").get().evaluateToString("ignored"));
+		assertEquals("x", modern.parse("%{ if (true) { emit(\"x\"); } }").get().evaluateToString("ignored"));
+		assertEquals("b", modern.parse("${true ? (false ? \"a\" : \"b\") : \"c\"}").get().evaluateToString("ignored"));
+		assertEquals("b", modern.parse("${true ? false ? \"a\" : \"b\" : \"c\"}").get().evaluateToString("ignored"));
+		assertEquals("5", modern.parse("${let n = 2; n + 3;}").get().evaluateToString("ignored"));
+		assertEquals("5", modern.parse("${const n = 2; n + 3;}").get().evaluateToString("ignored"));
+		assertEquals("5", modern.parse("${const n = 2; n + 3}").get().evaluateToString("ignored"));
+		assertEquals("a;b", modern.parse("${\"a;b\"}").get().evaluateToString("ignored"));
+		assertTrue(modern.parse("${const n = 2; n}${n}").isUnsatisfied());
+		assertEquals("Hello", modern.parse("%(var(message, string, value: \"Hello\"))${message}").get()
+				.evaluateToString("ignored"));
+		assertEquals("Hello", modern.parse("%(const message = \"Hello\")${message}").get()
+				.evaluateToString("ignored"));
+		assertEquals("Other", modern.parse("%(let message: string = \"Hello\")%{message = \"Other\";}${message}")
+				.get().evaluateToString("ignored"));
+		assertTrue(modern.parse("%(const message = \"Hello\")%{message = \"Other\";}").isUnsatisfied());
+		assertTrue(modern.parse("%(const message = \"Hello\")%(const message = \"Other\")").isUnsatisfied());
+		assertTrue(modern.parse("%{ let message = \"Hello\"; }${message}").isUnsatisfied());
+		assertEquals("yes", modern.parse("%(if(true))yes%(else)no%(end)").get().evaluateToString("ignored"));
+		assertEquals("AdaGrace", modern.parse("%(forEach(list<string>[\"Ada\", \"Grace\"], name))${name}%(end)")
+				.get().evaluateToString("ignored"));
+		assertEquals("a1", modern.parse("%(const items: map<string,integer> = {\"a\": 1})%(forEachEntry(items, key: key, value: value))${key}${value}%(end)")
+				.get().evaluateToString("ignored"));
+		assertEquals("<b>Ada</b>", modern.parse("%(declareInstruction(greet, {name string}))<b>${name}</b>%(end)%(greet(\"Ada\"))")
+				.get().evaluateToString("ignored"));
+		assertEquals("01", modern.parse("%(repeat(2, index))${index}%(end)").get().evaluateToString("ignored"));
+		assertEquals("two", modern.parse("%(switch(2))%(case(1))one%(case(2))two%(default)other%(end)")
+				.get().evaluateToString("ignored"));
+		assertTrue(modern.parse("${const n = 2; n = 3; n}").isUnsatisfied());
+		assertEquals("xx", modern.parse("%{ repeat(2) { emit(\"x\"); } }").get().evaluateToString("ignored"));
+		assertEquals("yes", modern.parse("%{ if (true) { emit(\"yes\"); } else { emit(\"no\"); } }").get().evaluateToString("ignored"));
+		assertEquals("two", modern.parse("%{ switch (2) { case 1: emit(\"one\"); case 2: emit(\"two\"); default: emit(\"other\"); } }").get().evaluateToString("ignored"));
+		assertTrue(TemplateFactories.text().withRoot(String.class).parse("%{ emit(\"x\"); }").isUnsatisfied());
+		var sequence = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.withRootType(com.braintribe.model.generic.GMF.getTypeReflection().getListType(
+						com.braintribe.model.generic.reflection.SimpleTypes.TYPE_STRING));
+		assertEquals("ab", sequence.parse("%{ for (item of input) { emit(item); } }").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("[a][b]", sequence.parse("%{ for (item of input) { let label = item; emit(\"[\"); emit(label); emit(\"]\"); } }").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("[a][b]", sequence.parse("%{ for (item of input) { const label = item; emit(\"[\"); emit(label); emit(\"]\"); } }").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("ab", sequence.parse("%{ for (const item of input) { emit(item); } }").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("Ada Grace ", sequence.parse("%{ for (const word of list<string>[\"Ada\" \"Grace\"]) { emit(word + \" \" ); } }").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("xx", sequence.parse("%{ for (let item of input) { item = \"x\"; emit(item); } }").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertTrue(sequence.parse("%{ for (const item of input) { item = \"changed\"; } }").isUnsatisfied());
+		assertEquals("ab", sequence.parse("%(for-each input item)${item}%(end)").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("ab", sequence.parse("%(forEach input item)${item}%(end)").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("ab", sequence.parse("%(forEach(input, item))${item}%(end)").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		assertEquals("ab", sequence.parse("%{ forEach(input, item, emit(item)); }").get()
+				.evaluateToString(java.util.List.of("a", "b")));
+		var htmlSequence = TemplateFactories.html().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.withRootType(com.braintribe.model.generic.GMF.getTypeReflection().getListType(
+						com.braintribe.model.generic.reflection.SimpleTypes.TYPE_STRING));
+		var instructionHtml = htmlSequence.parseHtml("<ul><li>%(forEach(input, item))</li><li>${item}</li><li>%(end)</li></ul>");
+		assertTrue(instructionHtml.isSatisfied() ? "" : instructionHtml.whyUnsatisfied().stringify(), instructionHtml.isSatisfied());
+		assertEquals("<ul><li>a</li><li>b</li></ul>", instructionHtml.get().evaluateToString(java.util.List.of("a", "b")));
+		var modernHtml = TemplateFactories.html().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
+		var htmlSource = "<article><p>${const n = 2; n + 3;}</p><p>%{ if (true) { emit(\"ready\"); } }</p></article>";
+		var parsedHtml = modernHtml.parse(htmlSource);
+		assertTrue(parsedHtml.isSatisfied() ? "" : parsedHtml.whyUnsatisfied().stringify(), parsedHtml.isSatisfied());
+		assertEquals("<article><p>5</p><p>ready</p></article>", parsedHtml.get().evaluateToString("ignored"));
+		var exampleHtml = modernHtml.parse("<article><p>Names: %{ for (const word of list<string>[\"Ada\" \"Grace\"]) { emit(word + \" \" ); } }</p></article>");
+		assertTrue(exampleHtml.isSatisfied() ? "" : exampleHtml.whyUnsatisfied().stringify(), exampleHtml.isSatisfied());
+		assertEquals("<article><p>Names: Ada Grace </p></article>", exampleHtml.get().evaluateToString("ignored"));
+		var decimal = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.withRoot(java.math.BigDecimal.class).parse("${input > 20 ? \"High value\" : \"Standard\"}");
+		assertTrue(decimal.isSatisfied() ? "" : decimal.whyUnsatisfied().stringify(), decimal.isSatisfied());
+		assertEquals("High value", decimal.get().evaluateToString(new java.math.BigDecimal("23.00")));
+	}
+
+	@Test
+	public void registeredDirectiveCanOpenAndBindABlockWithoutParserChanges() {
+		DirectiveFormDefinition form = DirectiveFormDefinition.T.create();
+		form.setName("iterate");
+		form.setDescriptorType(ForEach.T.getTypeSignature());
+		form.setBlockStart(true);
+		var factory = TemplateFactories.text().configure(registry -> registry.registerDirectiveForm(form))
+				.withRoot(TemplateTestInput.T);
+		TemplateTestInput input = TemplateTestInput.T.create();
+		TestPerson ada = TestPerson.T.create();
+		ada.setName("Ada");
+		input.setPersons(java.util.List.of(ada));
+		Maybe<Template<TemplateTestInput>> result = factory.parse("%(iterate input.persons person)${person.name}%(end)");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("Ada", result.get().evaluateToString(input));
+	}
+
+	@Test
+	public void expressionFormCatalogCarriesScopeAndBindingSemantics() {
+		var forms = StandardExpressionFormSemantics.standardDefinitions().stream()
+				.collect(java.util.stream.Collectors.toMap(form -> form.getName(), form -> form));
+		assertTrue(forms.get("block").getOpensScope());
+		assertTrue(forms.get("block").getAllowsDeclarations());
+		assertEquals("remainder", forms.get("let").getBinding().getLifetime());
+		assertEquals(Integer.valueOf(0), forms.get("let").getBinding().getNameArgument());
+		assertTrue(forms.get("for-each").getAllowsBreak());
+		assertEquals("body", forms.get("for-each").getBinding().getLifetime());
+		assertEquals(Integer.valueOf(1), forms.get("for-each").getBinding().getNameArgument());
+		assertEquals("element", forms.get("map").getBinding().getTypeProjection());
+	}
+
+	@Test
+	public void registeredFormCanOpenADeclarationScopeWithoutParserChanges() {
+		ExpressionFormDefinition form = ExpressionFormDefinition.T.create();
+		form.setName("scope-example");
+		form.setDescriptorType(ExpressionBlock.T.getTypeSignature());
+		form.setOpensScope(true);
+		form.setAllowsDeclarations(true);
+		var factory = TemplateFactories.text().configure(registry -> registry.registerExpressionForm(form, (source, context) -> {
+			String body = source.substring("(scope-example".length(), source.length() - 1).trim();
+			int firstEnd = body.indexOf(')') + 1;
+			context.enterScope(form);
+			try {
+				Maybe<ExpressionFormExpert.Result> first = context.parseValue(body.substring(0, firstEnd));
+				if (first.isUnsatisfied()) return first;
+				Maybe<ExpressionFormExpert.Result> last = context.parseValue(body.substring(firstEnd).trim());
+				if (last.isUnsatisfied()) return last;
+				ExpressionBlock block = ExpressionBlock.T.create();
+				block.setExpressions(java.util.List.of(first.get().value(), last.get().value()));
+				block.setTypeSignature(last.get().type().getTypeSignature());
+				return Maybe.complete(new ExpressionFormExpert.Result(block, last.get().type()));
+			} finally {
+				context.exitScope();
+			}
+		})).withRoot(String.class);
+		Maybe<Template<String>> result = factory.parse("${(scope-example (let n 2) (add n 3))}");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("5", result.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${(scope-example (let n 2) n)}${n}").isUnsatisfied());
+	}
+
+	@Test
+	public void emitUsesTheActiveSinkWithoutProducingAnotherValue() {
+		var text = TemplateFactories.text().withRoot(String.class);
+		Maybe<Template<String>> nested = text.parse("${((emit \"A\") \"B\")}");
+		assertTrue(nested.isSatisfied() ? "" : nested.whyUnsatisfied().stringify(), nested.isSatisfied());
+		assertEquals("AB", nested.get().evaluateToString("ignored"));
+		assertEquals("AA", text.parse("${(repeat 2 (emit \"A\"))}").get().evaluateToString("ignored"));
+		assertEquals("A", text.parse("${(if true (emit \"A\") (emit \"B\"))}").get().evaluateToString("ignored"));
+		assertTrue(text.parse("${(concat (emit \"A\") \"B\")}").isUnsatisfied());
+		var html = TemplateFactories.html().withRoot(String.class);
+		assertEquals("before&lt;x&gt;after", html.parse("before%((emit \"<x>\"))after")
+				.get().evaluateToString("ignored"));
+	}
+
+	@Test
+	public void expressionBlockBindsLocallyAndReturnsLastValue() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		Maybe<Template<String>> result = factory.parse("${((let amount 2) (add amount 3))}");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("5", result.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${((let amount 2) amount)}${amount}").isUnsatisfied());
+		Maybe<Template<String>> silent = factory.parse("before%((let amount 2) (add amount 3))after");
+		assertTrue(silent.isSatisfied() ? "" : silent.whyUnsatisfied().stringify(), silent.isSatisfied());
+		assertEquals("beforeafter", silent.get().evaluateToString("ignored"));
+	}
+
+	@Test
+	public void expressionConditionalEvaluatesOnlyItsSelectedBranch() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		Maybe<Template<String>> result = factory.parse("${(if true \"yes\" \"no\")}");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("yes", result.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${(if true input.missing \"no\")}").isUnsatisfied());
+		assertTrue(factory.parse("${(if true \"yes\" input.missing)}").isUnsatisfied());
+	}
+
+	@Test
+	public void expressionForEachBindsItsElementAndReturnsResults() {
+		var factory = TemplateFactories.text().withRoot(TemplateTestInput.T);
+		Maybe<Template<TemplateTestInput>> result = factory.parse(
+				"${(for-each input.persons person person.name)}");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		TemplateTestInput input = TemplateTestInput.T.create();
+		TestPerson ada = TestPerson.T.create();
+		ada.setName("Ada");
+		TestPerson bob = TestPerson.T.create();
+		bob.setName("Bob");
+		input.setPersons(java.util.List.of(ada, bob));
+		assertEquals("Bob", result.get().evaluateToString(input));
+		assertTrue(factory.parse("${(for-each input.persons person person.name)}${person}").isUnsatisfied());
+	}
+
+	@Test
+	public void expressionLoopsReturnValuesWithoutWritingTemplateContent() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		Maybe<Template<String>> mapped = factory.parse(
+				"${(size (map list<integer>[1 2 3] item (+ item 1)))}");
+		assertTrue(mapped.isSatisfied() ? "" : mapped.whyUnsatisfied().stringify(), mapped.isSatisfied());
+		assertEquals("3", mapped.get().evaluateToString("ignored"));
+		Maybe<Template<String>> repeat = factory.parse("${(repeat 3 (+ 2 1))}");
+		assertTrue(repeat.isSatisfied() ? "" : repeat.whyUnsatisfied().stringify(), repeat.isSatisfied());
+		assertEquals("3", repeat.get().evaluateToString("ignored"));
+		Maybe<Template<String>> whileLoop = factory.parse(
+				"${((let index 0) (while (< index 3) (set index (+ index 1))) index)}");
+		assertTrue(whileLoop.isSatisfied() ? "" : whileLoop.whyUnsatisfied().stringify(), whileLoop.isSatisfied());
+		assertEquals("3", whileLoop.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${(repeat 3 index index)}").isUnsatisfied());
+		assertTrue(factory.parse("${(repeat 3 i index: i)}${i}").isUnsatisfied());
+		assertEquals("2", factory.parse("${(repeat 3 i index: i)}").get().evaluateToString("ignored"));
+		assertEquals("", factory.parse("${(repeat 0 42)}").get().evaluateToString("ignored"));
+		assertEquals("", factory.parse("${(while false 42)}").get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${(while 1 2)}").isUnsatisfied());
+	}
+
+	@Test
+	public void switchExpressionSelectsOneTypedBranch() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		Maybe<Template<String>> byCase = factory.parse(
+				"${(switch 2 (case 1 \"one\") (case 2 \"two\") (default \"other\"))}");
+		assertTrue(byCase.isSatisfied() ? "" : byCase.whyUnsatisfied().stringify(), byCase.isSatisfied());
+		assertEquals("two", byCase.get().evaluateToString("ignored"));
+		Maybe<Template<String>> byCondition = factory.parse(
+				"${(switch 2 (when (> 2 1) \"yes\") (default \"no\"))}");
+		assertTrue(byCondition.isSatisfied() ? "" : byCondition.whyUnsatisfied().stringify(), byCondition.isSatisfied());
+		assertEquals("yes", byCondition.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${(switch 2 (case 2 \"two\"))}").isUnsatisfied());
+		assertTrue(factory.parse("${(switch 2 (case 2 \"two\") (default 3))}").isUnsatisfied());
+		assertTrue(factory.parse("${(switch 2 (case \"wrong\" \"two\") (default \"other\"))}").isUnsatisfied());
+	}
+
+	@Test
+	public void expressionLoopControlIsScopedToItsNearestLoop() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		Maybe<Template<String>> breakLoop = factory.parse(
+				"${((let n 0) (repeat 5 ((set n (+ n 1)) (if (= n 3) (break) n))) n)}");
+		assertTrue(breakLoop.isSatisfied() ? "" : breakLoop.whyUnsatisfied().stringify(), breakLoop.isSatisfied());
+		assertEquals("3", breakLoop.get().evaluateToString("ignored"));
+		Maybe<Template<String>> continueLoop = factory.parse(
+				"${((let n 0) (let kept 0) (repeat 5 ((set n (+ n 1)) (if (< n 3) (continue) (set kept (+ kept 1))))) kept)}");
+		assertTrue(continueLoop.isSatisfied() ? "" : continueLoop.whyUnsatisfied().stringify(), continueLoop.isSatisfied());
+		assertEquals("3", continueLoop.get().evaluateToString("ignored"));
+		Maybe<Template<String>> nested = factory.parse(
+				"${((let n 0) (repeat 2 ((repeat 3 ((set n (+ n 1)) (break))) (set n (+ n 10)))) n)}");
+		assertTrue(nested.isSatisfied() ? "" : nested.whyUnsatisfied().stringify(), nested.isSatisfied());
+		assertEquals("22", nested.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${(break)}").isUnsatisfied());
+		assertTrue(factory.parse("${(continue)}").isUnsatisfied());
+	}
+
+	@Test
+	public void expressionAssignmentPreservesStaticType() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		Maybe<Template<String>> result = factory.parse(
+				"${((let total 1) (set total (add total 2)) total)}");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("3", result.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${((let total 1) (set total \"wrong\") total)}").isUnsatisfied());
+	}
+
+	@Test
+	public void arithmeticSymbolsAliasTheNamedBinaryOperations() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		for (String expression : java.util.List.of("(+ 2 3)", "(- 8 3)", "(* 1 5)", "(/ 10 2)")) {
+			Maybe<Template<String>> result = factory.parse("${" + expression + "}");
+			assertTrue(expression + ": " + (result.isSatisfied() ? "" : result.whyUnsatisfied().stringify()),
+					result.isSatisfied());
+			assertEquals("5", result.get().evaluateToString("ignored"));
+		}
+	}
+
+	@Test
+	public void comparisonSymbolsAliasTheNamedBinaryOperations() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		for (String expression : java.util.List.of("(= 2 2)", "(/= 2 3)", "(< 2 3)", "(<= 2 2)",
+				"(> 3 2)", "(>= 3 3)")) {
+			Maybe<Template<String>> result = factory.parse("${(if " + expression + " \"true\" \"false\")}");
+			assertTrue(expression + ": " + (result.isSatisfied() ? "" : result.whyUnsatisfied().stringify()),
+					result.isSatisfied());
+			assertEquals("true", result.get().evaluateToString("ignored"));
+		}
+	}
+
+	@Test
+	public void collectionEditsAreTypedLanguageExpressions() {
+		var factory = TemplateFactories.text().withRoot(String.class);
+		String list = "${((let items list<string>[\"a\"]) (append items \"b\") "
+				+ "(insert items 1 \"middle\") (remove items \"a\") (remove-at items 0) (size items))}";
+		Maybe<Template<String>> result = factory.parse(list);
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("1", result.get().evaluateToString("ignored"));
+		result = factory.parse("${((let items set<string>[\"a\"]) (add-to-set items \"b\") (size items))}");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("2", result.get().evaluateToString("ignored"));
+		result = factory.parse("${((let items map<string,string>{\"a\": \"x\"}) "
+				+ "(put items \"b\" \"y\") (remove items \"a\") (size items))}");
+		assertTrue(result.isSatisfied() ? "" : result.whyUnsatisfied().stringify(), result.isSatisfied());
+		assertEquals("1", result.get().evaluateToString("ignored"));
+		assertTrue(factory.parse("${((let items list<string>[]) (append items 42) (size items))}").isUnsatisfied());
+		assertTrue(factory.parse("${(append input \"x\")}").isUnsatisfied());
+	}
+
 	@Test
 	public void typedFactoryExposesConfiguredDefaultsToCustomSinks() {
 		var defaults = TemplateDefaults.builder().locale(Locale.GERMANY)
@@ -329,11 +750,16 @@ public class TemplateApiTest {
 	public void repeatAndWhileEvaluateLoopBlocks() {
 		Maybe<Template<String>> repeat = TemplateFactories.html().withRoot(String.class)
 				.parse("%(repeat 3 i)${i}%(end)");
+		Maybe<Template<String>> repeatWithoutIndex = TemplateFactories.html().withRoot(String.class)
+				.parse("%(repeat 3)X%(end)");
 		Maybe<Template<String>> whileLoop = TemplateFactories.html().withRoot(String.class)
 				.parse("%(var i integer value: 0)%(while (lt i 3))${i}%(set i (add i 1))%(end)");
 
 		assertTrue(repeat.isSatisfied() ? "" : repeat.whyUnsatisfied().stringify(), repeat.isSatisfied());
 		assertEquals("012", repeat.get().evaluateToString("ignored"));
+		assertTrue(repeatWithoutIndex.isSatisfied() ? "" : repeatWithoutIndex.whyUnsatisfied().stringify(),
+				repeatWithoutIndex.isSatisfied());
+		assertEquals("XXX", repeatWithoutIndex.get().evaluateToString("ignored"));
 		assertTrue(whileLoop.isSatisfied() ? "" : whileLoop.whyUnsatisfied().stringify(), whileLoop.isSatisfied());
 		assertEquals("012", whileLoop.get().evaluateToString("ignored"));
 	}
@@ -518,10 +944,22 @@ public class TemplateApiTest {
 	public void noEscapeIsAllowedByDefaultButStillExplicitInTheModel() {
 		Maybe<Template<String>> maybe = TemplateFactories.html()
 				.withRoot(String.class)
-				.parse("${input | (no-escape)}");
+				.parse("${input | (no-esc)}");
 
 		assertTrue(maybe.isSatisfied() ? "" : maybe.whyUnsatisfied().stringify(), maybe.isSatisfied());
 		assertEquals("<Dirk>", maybe.get().evaluateToString("<Dirk>"));
+	}
+
+	@Test
+	public void modernEscapeNamesAreConsistentAndStringContextsRemainDistinct() {
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
+		for (String name : java.util.List.of("htmlEsc", "xmlEsc", "jsonEsc", "cssEsc",
+				"javaStrEsc", "jsStrEsc", "urlEsc", "noEsc")) {
+			var parsed = factory.parse("${" + name + "(input)}");
+			assertTrue(name + ": " + (parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify()), parsed.isSatisfied());
+		}
+		assertEquals("<", factory.parse("${javaStrEsc(input)}").get().evaluateToString("<"));
+		assertEquals("\\u003C", factory.parse("${jsStrEsc(input)}").get().evaluateToString("<"));
 	}
 
 	@Test
@@ -903,7 +1341,7 @@ public class TemplateApiTest {
 
 		assertTrue(maybe.isUnsatisfied());
 		String reason = maybe.whyUnsatisfied().stringify();
-		assertTrue(reason, reason.contains("Add.right must evaluate to a numeric type"));
+		assertTrue(reason, reason.contains("expects integer but got string"));
 		assertTrue(reason, !reason.contains("Missing '%(end)'"));
 		assertTrue(reason, !reason.contains("Missing block end after invalid directive"));
 	}

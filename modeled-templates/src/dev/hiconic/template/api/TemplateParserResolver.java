@@ -7,6 +7,7 @@ import com.braintribe.model.generic.reflection.GenericModelType;
 
 import dev.hiconic.template.model.core.OutputNode;
 import dev.hiconic.template.model.core.TemplateNode;
+import dev.hiconic.template.model.core.DirectiveFormDefinition;
 import dev.hiconic.template.model.parse.TextRange;
 
 /**
@@ -14,6 +15,8 @@ import dev.hiconic.template.model.parse.TextRange;
  * structure.
  */
 public interface TemplateParserResolver {
+	default DirectiveFormDefinition directiveForm(String name) { return null; }
+	default String blockEndMarker() { return "end"; }
 	/** Starts a parser run; implementations may reset per-document state here. */
 	default void beginParse() {
 	}

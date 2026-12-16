@@ -14,6 +14,13 @@ import com.braintribe.model.generic.reflection.GenericModelType;
 import com.braintribe.model.generic.value.ValueDescriptor;
 
 import dev.hiconic.template.api.TemplateExpertRegistry;
+import dev.hiconic.template.api.MemberFunctionBinding;
+import dev.hiconic.template.api.MemberFunctionExpert;
+import dev.hiconic.template.model.core.MemberFunctionDefinition;
+import dev.hiconic.template.api.ExpressionFormBinding;
+import dev.hiconic.template.api.ExpressionFormExpert;
+import dev.hiconic.template.model.core.ExpressionFormDefinition;
+import dev.hiconic.template.model.core.DirectiveFormDefinition;
 import dev.hiconic.template.api.ScalarEntityParser;
 import dev.hiconic.template.api.TemplateNodeEvaluator;
 import dev.hiconic.template.api.ValueConversion;
@@ -24,6 +31,9 @@ import dev.hiconic.template.model.core.output.SafeOutput;
 
 public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistry {
 	private final Map<EntityType<?>, TemplateNodeEvaluator<?>> evaluators = new HashMap<>();
+	private final Map<String, ExpressionFormBinding> expressionForms = new java.util.LinkedHashMap<>();
+	private final Map<String, DirectiveFormDefinition> directiveForms = new java.util.LinkedHashMap<>();
+	private final Map<String, MemberFunctionBinding> memberFunctions = new java.util.LinkedHashMap<>();
 	private final Map<EntityType<?>, VdEvaluator<?, ?>> vdEvaluators = new HashMap<>();
 	private final Map<EntityType<?>, ScalarEntityParser<?>> scalarParsers = new HashMap<>();
 	private final Map<ConversionKey, ValueConversion<?, ?, ?>> conversions = new HashMap<>();
@@ -35,6 +45,9 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 
 	private ConfigurableTemplateExpertRegistry(ConfigurableTemplateExpertRegistry source) {
 		evaluators.putAll(source.evaluators);
+		expressionForms.putAll(source.expressionForms);
+		directiveForms.putAll(source.directiveForms);
+		memberFunctions.putAll(source.memberFunctions);
 		vdEvaluators.putAll(source.vdEvaluators);
 		scalarParsers.putAll(source.scalarParsers);
 		conversions.putAll(source.conversions);
@@ -55,6 +68,73 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 	public ConfigurableTemplateExpertRegistry copy() {
 		return new ConfigurableTemplateExpertRegistry(this);
 	}
+
+	@Override
+	public void registerExpressionForm(ExpressionFormDefinition definition, ExpressionFormExpert expert) {
+		Objects.requireNonNull(definition, "definition");
+		Objects.requireNonNull(expert, "expert");
+		String name = Objects.requireNonNull(definition.getName(), "definition.name");
+		if (name.isBlank() || expressionForms.containsKey(name))
+			throw new IllegalArgumentException("Invalid or duplicate expression form: " + name);
+		expressionForms.put(name, new ExpressionFormBinding(definition, expert));
+	}
+
+	@Override
+	public List<ExpressionFormBinding> expressionForms() { return List.copyOf(expressionForms.values()); }
+
+	@Override
+	public void registerDirectiveForm(DirectiveFormDefinition definition) {
+		Objects.requireNonNull(definition, "definition");
+		String name = Objects.requireNonNull(definition.getName(), "definition.name");
+		if (name.isBlank() || directiveForms.containsKey(name))
+			throw new IllegalArgumentException("Invalid or duplicate directive form: " + name);
+		directiveForms.put(name, definition);
+	}
+
+	@Override
+	public List<DirectiveFormDefinition> directiveForms() { return List.copyOf(directiveForms.values()); }
+
+	@Override
+	public <C extends dev.hiconic.template.model.core.vd.MemberCall> void registerMemberFunction(
+			EntityType<C> invocationType, MemberFunctionDefinition definition, MemberFunctionExpert<C> expert) {
+		Objects.requireNonNull(definition, "definition");
+		Objects.requireNonNull(expert, "expert");
+		Objects.requireNonNull(invocationType, "invocationType");
+		String id = Objects.requireNonNull(definition.getFunctionId(), "definition.functionId");
+		if (id.isBlank() || memberFunctions.containsKey(id))
+			throw new IllegalArgumentException("Invalid or duplicate member function: " + id);
+		if (definition.getName() == null || definition.getName().isBlank()
+				|| definition.getReceiverType() == null || definition.getResultType() == null
+				|| definition.getParameters() == null)
+			throw new IllegalArgumentException("Incomplete member function: " + id);
+		if ("[]".equals(definition.getOperator()) && definition.getParameters().size() != 1
+				|| "[]=".equals(definition.getOperator()) && definition.getParameters().size() != 2)
+			throw new IllegalArgumentException("Invalid index operator arity: " + id);
+		if (definition.getInvocationType() == null) definition.setInvocationType(invocationType.getTypeSignature());
+		if (!definition.getInvocationType().equals(invocationType.getTypeSignature()))
+			throw new IllegalArgumentException("Member invocation type mismatch: " + id);
+		if (definition.getReceiverProperty() == null || invocationType.findProperty(definition.getReceiverProperty()) == null)
+			throw new IllegalArgumentException("Unknown member receiver property: " + id);
+		for (var parameter : definition.getParameters())
+			if (parameter.getPropertyName() == null || invocationType.findProperty(parameter.getPropertyName()) == null)
+				throw new IllegalArgumentException("Unknown member argument property: " + id + "." + parameter.getName());
+		if (definition.getOperator() != null && !definition.getOperator().isBlank()) {
+			if (definition.getOperatorProperties() == null
+					|| definition.getOperatorProperties().size() != definition.getParameters().size())
+				throw new IllegalArgumentException("Invalid member operator property binding: " + id);
+			for (String propertyName : definition.getOperatorProperties())
+				if (invocationType.findProperty(propertyName) == null)
+					throw new IllegalArgumentException("Unknown member operator property: " + id + "." + propertyName);
+		}
+		memberFunctions.put(id, new MemberFunctionBinding(definition, invocationType));
+		registerVdEvaluator(invocationType, (context, invocation) -> expert.evaluate(context, invocation));
+	}
+
+	@Override
+	public List<MemberFunctionBinding> memberFunctions() { return List.copyOf(memberFunctions.values()); }
+
+	@Override
+	public MemberFunctionBinding findMemberFunction(String id) { return memberFunctions.get(id); }
 
 	@Override
 	public <V extends ValueDescriptor, I, O> void registerConversion(EntityType<V> descriptorType, GenericModelType inType,
@@ -112,7 +192,8 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 	public List<EntityType<? extends ValueDescriptor>> valueDescriptorTypes() {
 		Set<EntityType<? extends ValueDescriptor>> result = new LinkedHashSet<>();
 		for (EntityType<?> type : vdEvaluators.keySet())
-			result.add((EntityType<? extends ValueDescriptor>) type);
+			if (!dev.hiconic.template.model.core.vd.MemberCall.T.isAssignableFrom(type))
+				result.add((EntityType<? extends ValueDescriptor>) type);
 		return List.copyOf(result);
 	}
 

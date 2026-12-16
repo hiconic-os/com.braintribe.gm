@@ -5,8 +5,28 @@ import com.braintribe.model.generic.reflection.GenericModelType;
 import com.braintribe.model.generic.value.ValueDescriptor;
 
 import dev.hiconic.template.model.core.TemplateNode;
+import dev.hiconic.template.model.core.ExpressionFormDefinition;
+import dev.hiconic.template.model.core.DirectiveFormDefinition;
 import dev.hiconic.template.model.core.output.SafeOutput;
 public interface TemplateExpertRegistry {
+	default <C extends dev.hiconic.template.model.core.vd.MemberCall> void registerMemberFunction(
+			EntityType<C> invocationType, dev.hiconic.template.model.core.MemberFunctionDefinition definition,
+			MemberFunctionExpert<C> expert) {
+		throw new UnsupportedOperationException("Member functions are not supported by this registry");
+	}
+	default java.util.List<MemberFunctionBinding> memberFunctions() { return java.util.List.of(); }
+	default MemberFunctionBinding findMemberFunction(String id) { return null; }
+	default void registerExpressionForm(ExpressionFormDefinition definition, ExpressionFormExpert expert) {
+		throw new UnsupportedOperationException("Expression form registration is not supported by this registry");
+	}
+
+	default java.util.List<ExpressionFormBinding> expressionForms() { return java.util.List.of(); }
+
+	default void registerDirectiveForm(DirectiveFormDefinition definition) {
+		throw new UnsupportedOperationException("Directive form registration is not supported by this registry");
+	}
+
+	default java.util.List<DirectiveFormDefinition> directiveForms() { return java.util.List.of(); }
 
 	/**
 	 * The ceiling of output types this configuration's sink admits (the sink capability behind

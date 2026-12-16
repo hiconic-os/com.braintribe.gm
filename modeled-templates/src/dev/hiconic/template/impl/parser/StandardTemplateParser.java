@@ -169,7 +169,7 @@ public class StandardTemplateParser implements TemplateParser {
 				TemplateNode node = valueOrError(resolved, constructRange, "directive");
 				if (node == null) {
 					if (sigil == '%' && isKnownBlockStart(firstWord(content))) {
-						Chunk skippedBlock = parseSequence(Set.of("end"));
+						Chunk skippedBlock = parseSequence(Set.of(resolver.blockEndMarker()));
 						if (skippedBlock.marker() == null)
 							addError("Missing block end after invalid directive", constructRange, null);
 					}
@@ -208,7 +208,7 @@ public class StandardTemplateParser implements TemplateParser {
 					if (marker == null) {
 						addError("Missing '%(end)' for block", constructRange, null);
 					}
-					while (marker != null && !"end".equals(marker.name())) {
+					while (marker != null && !marker.name().equals(resolver.blockEndMarker())) {
 						Marker secondaryMarker = marker;
 						String secondaryIndent = source.lineIndentAt(marker.range().getStart().getOffset());
 						enterBlock(node, marker.name(), marker.range());
@@ -256,15 +256,15 @@ public class StandardTemplateParser implements TemplateParser {
 				String markerName = firstWord(content);
 
 				if (sigil == '%' && isMarker(content)) {
-					if ("end".equals(markerName)) {
-						if (depth == 0 && stopMarkers.contains("end"))
+					if (markerName.equals(resolver.blockEndMarker())) {
+						if (depth == 0 && stopMarkers.contains(resolver.blockEndMarker()))
 							return;
 						if (depth > 0)
 							depth--;
 					} else if (depth == 0 && stopMarkers.contains(markerName)) {
 						return;
 					}
-				} else if (depth == 0 && sigil == '%' && "declare-instruction".equals(markerName)) {
+				} else if (depth == 0 && sigil == '%' && isPredeclaration(markerName)) {
 					Reason reason = resolver.predeclareDirective(sigil, token.rawContent(), token.contentRange());
 					if (reason != null)
 						addError("Could not predeclare directive", token.constructRange(), reason);
@@ -284,7 +284,7 @@ public class StandardTemplateParser implements TemplateParser {
 
 		private Set<String> blockMarkers(TemplateNode node) {
 			Set<String> markers = new HashSet<>();
-			markers.add("end");
+			markers.add(resolver.blockEndMarker());
 			markers.addAll(clauseMarkerNames(node));
 			for (Property property : node.entityType().getProperties()) {
 				if (!"block".equals(property.getName()) && acceptsTemplateNode(property))
@@ -467,18 +467,24 @@ public class StandardTemplateParser implements TemplateParser {
 
 		private boolean isMarker(String content) {
 			String word = firstWord(content);
-			return "end".equals(word) || "else".equals(word) || "empty".equals(word)
-					|| "default".equals(word) || "case".equals(word) || "when".equals(word);
+			var form = resolver.directiveForm(word);
+			return form != null && form.getBlockMarker();
 		}
 
 		private boolean isKnownBlockStart(String name) {
-			return "if".equals(name) || "for-each".equals(name) || "for-each-entry".equals(name) || "switch".equals(name)
-					|| "while".equals(name) || "repeat".equals(name) || "declare-instruction".equals(name);
+			var form = resolver.directiveForm(name);
+			return form != null && form.getBlockStart();
+		}
+
+		private boolean isPredeclaration(String name) {
+			var form = resolver.directiveForm(name);
+			return form != null && form.getPredeclare();
 		}
 
 		private String firstWord(String content) {
 			int index = 0;
-			while (index < content.length() && !Character.isWhitespace(content.charAt(index)))
+			while (index < content.length() && !Character.isWhitespace(content.charAt(index))
+					&& content.charAt(index) != '(')
 				index++;
 			return content.substring(0, index);
 		}

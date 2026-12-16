@@ -1,9 +1,9 @@
 package dev.hiconic.template.impl.transform;
 
-import dev.hiconic.template.model.core.output.XmlEscape;
+import dev.hiconic.template.model.core.output.XmlEsc;
 import dev.hiconic.template.model.core.output.XmlOutput;
 
-public class XmlEscaper extends AbstractEscaper<XmlEscape, XmlOutput> {
+public class XmlEscaper extends AbstractEscaper<XmlEsc, XmlOutput> {
 	public XmlEscaper() {
 		super(XmlOutput.T);
 	}

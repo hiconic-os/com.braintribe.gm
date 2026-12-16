@@ -1,13 +1,53 @@
 package dev.hiconic.template.impl.vd;
 
 import com.braintribe.gm.model.reason.Maybe;
+import com.braintribe.gm.model.reason.Reason;
+import com.braintribe.gm.model.reason.essential.InvalidArgument;
+import com.braintribe.model.generic.reflection.GenericModelType;
+import com.braintribe.model.generic.reflection.SimpleTypes;
+import com.braintribe.model.generic.reflection.TypeCode;
 
 import dev.hiconic.template.api.TemplateEvaluationContext;
+import dev.hiconic.template.api.ValidationContext;
+import dev.hiconic.template.api.VdEvaluator;
 import dev.hiconic.template.model.core.vd.Add;
+import dev.hiconic.template.model.core.vd.ArithmeticOperation;
 
-public class AddEvaluator extends AbstractArithmeticEvaluator<Add> {
+/** Addition is numeric unless one scalar operand is a string. */
+public class AddEvaluator implements VdEvaluator<Add, Object> {
 	@Override
-	public Maybe<Number> transform(TemplateEvaluationContext context, Add add) {
-		return Maybe.complete(NumericOperations.add(add.getLeft(), add.getRight()));
+	public Maybe<Object> transform(TemplateEvaluationContext context, Add add) {
+		Object left = add.getLeft();
+		Object right = add.getRight();
+		if (left instanceof String || right instanceof String)
+			return Maybe.complete(String.valueOf(left) + String.valueOf(right));
+		return Maybe.complete(NumericOperations.add(left, right));
+	}
+
+	@Override
+	public Reason complete(ValidationContext context, Add add) {
+		GenericModelType left = VdValidation.getType(context, add, ArithmeticOperation.left);
+		GenericModelType right = VdValidation.getType(context, add, ArithmeticOperation.right);
+		if (left == null || right == null)
+			return InvalidArgument.create("Add operands must have known types");
+		if (left.getTypeCode() == TypeCode.stringType || right.getTypeCode() == TypeCode.stringType) {
+			if (!scalar(left) || !scalar(right))
+				return InvalidArgument.create("String concatenation requires scalar operands, but got "
+						+ left.getTypeSignature() + " and " + right.getTypeSignature());
+			add.setTypeSignature(SimpleTypes.TYPE_STRING.getTypeSignature());
+			return null;
+		}
+		if (!VdValidation.isNumeric(left) || !VdValidation.isNumeric(right))
+			return InvalidArgument.create("Add requires two numbers or a string and a scalar, but got "
+					+ left.getTypeSignature() + " and " + right.getTypeSignature());
+		add.setTypeSignature(AbstractArithmeticEvaluator.numericResultType(left, right).getTypeSignature());
+		return null;
+	}
+
+	private static boolean scalar(GenericModelType type) {
+		return switch (type.getTypeCode()) {
+			case stringType, booleanType, integerType, longType, floatType, doubleType, decimalType, dateType, enumType -> true;
+			default -> false;
+		};
 	}
 }

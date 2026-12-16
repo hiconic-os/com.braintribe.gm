@@ -108,13 +108,13 @@ Wichtige Typen:
 
 ```text
 HtmlEsc
-XmlEscape
-JsonEscape
-JavaScriptEscape
-CssEscape
-UrlComponentEscape
-JavaLiteralEscape
-NoEscape
+XmlEsc
+JsonEsc
+JsStrEsc
+CssEsc
+UrlEsc
+JavaStrEsc
+NoEsc
 FormatDate
 FormatNumber
 Cast
@@ -343,8 +343,8 @@ Shadowing ist über die gesamte sichtbare Scope-Kette verboten. Denselben Namen 
 ```text
 ${input.title}
 ${input.birthday | (format-date "yyyy/MM/dd")}
-${input.birthday | (format-date "yyyy/MM/dd") | (url-component-escape)}
-${input.title | (no-escape)}
+${input.birthday | (format-date "yyyy/MM/dd") | (url-esc)}
+${input.title | (no-esc)}
 ```
 
 `|` ist eine allgemeine Expression und nicht an Output gebunden. Formal beginnt `left | (Vd args...)` die positional Argumentfolge des konkreten VD mit `left` und setzt sie anschließend mit `args...` fort:
@@ -364,6 +364,12 @@ Der Pipe-Operator kennt weder ein `input`-Property noch besondere pipefähige VD
 
 Der Binder bewahrt zusätzlich den konkreten statischen Typ jedes Arguments auf Validation-Ebene. Das ist besonders für polymorphe Modellproperties vom Typ `object` wichtig: Bei `1 | (add 2)` bleiben beide Operanden für den `Add`-Experten als `integer` bekannt, obwohl `ArithmeticOperation.left/right` modellseitig `object` sind. Extensions erhalten dieselbe Typinformation über `ValidationContext.getType(entity, property)`; weder Pipe noch Built-in-VD benötigen dafür Spezialwissen.
 
+Die Unary-Konverter deklarieren ihren Operanden so eng wie möglich: Escaper und
+`NoEsc` verwenden `string`, `FormatDate` verwendet `date`. `FormatNumber`
+akzeptiert mehrere numerische Modelltypen und behält deshalb einen modellseitig
+offenen Operanden; die registrierten Conversion-Kanten prüfen den tatsächlichen Typ.
+Der Output eines Escapers ist ein `SafeOutput`-Untertyp, nicht sein Operand.
+
 Fehlende Output-Konversionen werden über registrierte Default-VD-Konversionskanten ergänzt, wenn es einen eindeutigen Pfad gibt.
 
 HTML-Profil-Beispiel:
@@ -374,8 +380,8 @@ input.birthday : Date
 ${input.birthday}
 => Date -> FormatDate(defaults) -> String -> HtmlEsc -> HtmlOutput
 
-${input.birthday | (url-component-escape)}
-=> Date -> FormatDate(defaults) -> String -> UrlComponentEscape -> UrlComponentOutput
+${input.birthday | (url-esc)}
+=> Date -> FormatDate(defaults) -> String -> UrlEsc -> UrlComponentOutput
 ```
 
 ### 4.3 Remainder-Text
@@ -391,7 +397,7 @@ ValueDescriptoren und Instructions dürfen zusätzlich über lower-kebab-case Na
 ```text
 Add               -> add
 ForEach           -> for-each
-JavaLiteralEscape -> java-literal-escape
+JavaStrEsc -> java-str-esc
 ```
 
 Ordinary payload Entities sollten dagegen richtig gecased und als Modelltypen adressiert werden. Das hält die Grenze klar:
@@ -439,6 +445,27 @@ date:"2026-07-11T00:00:00Z"
 ```
 
 Ungetypte Literale werden soweit möglich aus dem Binding-Ziel inferiert. Entity-, List-, Set- und Map-Literale sowie ihre explizit typdekorierten Formen sind implementiert; die kontrollierte Verschachtelungsregel ist in Abschnitt 4.5 beschrieben.
+
+Im modernen Dialekt kann ein Entity-Typ direkt vor dem Objektliteral stehen. Ein deklarierter Zieltyp erlaubt die kürzere Form; verschachtelte Properties übernehmen ihren Typ aus dem Modell:
+
+```text
+${const person = Person { name: "Ada", address: Address { city: "Berlin" } }; person.name}
+${const person: Person = { name: "Ada", address: { city: "Berlin" } }; person.address.city}
+${const labels: list<string> = ["draft", "ready"]; labels[1]}
+${const prices: map<string, integer> = { "book": 12, "pen": 3 }; prices["pen"]}
+```
+
+`Type { ... }` konstruiert einen Wert des angegebenen Typs. Es gibt dafür kein `new`; eine spätere Typumwandlung ist eine andere Operation. Kommas trennen Einträge im modernen Dialekt. Ohne expliziten Typ und ohne typisiertes Ziel kann ein Entity-Objektliteral nicht inferiert werden.
+
+Deklarationen auf Template-Ebene verwenden im modernen Dialekt `let` und `const`:
+
+```text
+%(let greeting = "Hello")
+%(const label: string = "Customer")
+${greeting}, ${label}
+```
+
+Der Typ wird aus dem Initialwert inferiert oder nach `:` angegeben. Beide Bindings bleiben in den folgenden Template-Abschnitten desselben Scopes sichtbar. `let` lässt eine spätere Zuweisung zu, `const` nicht. Ein `let` oder `const` innerhalb von `%{ ... }` gilt dagegen nur in diesem Sprachblock. Die bisherige `var`-Direktive bleibt für ältere Templates lesbar.
 
 `null` ist ein gewöhnliches ungetyptes Literal. Der Parser hält es intern bis zur Bindung von „nicht angegeben“ auseinander und materialisiert es anschließend als echtes `null`. Es ist unabhängig vom statischen Zieltyp assignable und daher auch in List-, Set- und Map-Literalen erlaubt:
 
@@ -1017,7 +1044,7 @@ Das ist nicht Bequemlichkeit, sondern Architektur: reflektive Modelle bleiben sa
 
 ### 12.5 Output Safety durch Typ, nicht Disziplin
 
-`OutputNode.output : SafeOutput` erzwingt, dass Output-Sicherheit im Modell sichtbar ist. `NoEscape` ist weiterhin möglich, aber explizit und policy-kontrolliert.
+`OutputNode.output : SafeOutput` erzwingt, dass Output-Sicherheit im Modell sichtbar ist. `NoEsc` ist weiterhin möglich, aber explizit und policy-kontrolliert.
 
 ### 12.6 Positional collection args
 
@@ -1042,7 +1069,7 @@ Implementiert und durch Unit Tests abgesichert:
 - Parser mit Positionen, Recovery-Modi und Block-Wiring.
 - Parser-Einstiege für String/InputStream/File/Path/Reader.
 - Allgemeine VD-Pipeline in jedem Value-Kontext und Default-VD-Konversionen für Output.
-- VD-Escaper für HTML, XML, JSON, JavaScript, CSS, URL component, Java literal und NoEscape.
+- VD-Escaper für HTML, XML, JSON, JavaScript, CSS, URL component, Java literal und NoEsc.
 - `FormatDate` und `FormatNumber` mit Defaults/Explicit Properties.
 - Boolean-/Comparison-/Arithmetic-VDs.
 - Reflection-VDs `TypeOf`, `DeclaredTypeOf`, `Is` und `AssignableTo`.
@@ -1411,10 +1438,10 @@ Framework-/Usage-defined Instructions sind konkrete `InstructionNode`-Types. Dec
 
 ### 15.8 Security policies
 
-`NoEscape` ist explizit und erlaubt, aber Policy sollte konfigurierbar bleiben:
+`NoEsc` ist explizit und erlaubt, aber Policy sollte konfigurierbar bleiben:
 
 ```text
-allowNoEscape
+allowNoEsc
 allowed output contexts
 input mutation policy
 custom transformer allowlist
@@ -1442,6 +1469,54 @@ Aus diesem Handover sollten später entstehen:
 - Cookbook für HTML/XML/JSON/YAML/CSS.
 
 ## 16. Mentales Modell für Weiterarbeit
+
+### Memberfunktionen in der modernen Syntax
+
+Memberfunktionen sind modellierte Signaturen (`MemberFunctionDefinition`) und registrierte
+Experten. Der Parser erkennt `empfänger.name(argumente)`, bindet den reflektierten
+Empfängertyp an das Typmuster und prüft die Argumente. Der ausgewählte Aufruf wird als
+konkreter modellierter `MemberCall`-Typ mit benannten Properties und Ergebnistyp gespeichert.
+Der Empfänger belegt den ersten Positionsparameter; weitere Parameter verwenden denselben
+Positions- und Namensbinder wie gewöhnliche Funktionsaufrufe. Das Typmuster bindet
+Typvariablen für Empfänger, Argumente und Ergebnis. Die `[]`-Operatoren ordnen ihre
+Operanden über explizit registrierte Property-Namen zu. Eigenschaften und Memberfunktionen
+haben getrennte Namensräume: `input.name` bleibt eine Property, `input.name()` kann eine
+Funktion sein. Eigene Entity-Funktionen werden über `registerMemberFunction` angemeldet;
+der Experte erhält die konkrete Aufrufinstanz und wertet deren Properties aus.
+
+Die Standardregistratur ist bewusst klein:
+
+| Empfänger | Memberfunktionen | Operator |
+| --- | --- | --- |
+| `string` | `length()`, `contains(text)` | — |
+| Zahl | `abs()` | — |
+| `list<T>` | `size()`, `get(index)`, `contains(value)`, `add(value)`, `insert(index, value)`, `set(index, value)`, `remove(value)`, `removeAt(index)` | `[]`, `[]=` |
+| `set<T>` | `size()`, `contains(value)`, `add(value)`, `remove(value)` | — |
+| `map<K,V>` | `size()`, `get(key)`, `containsKey(key)`, `containsValue(value)`, `put(key, value)`, `remove(key)` | `[]`, `[]=` |
+
+`T`, `K` und `V` werden aus dem reflektierten Collection-Typ gebunden. Deshalb liefert
+`list<OrderLine>.get(0)` einen `OrderLine` und verlangt `map<string, integer>.put`
+einen String-Key und Integer-Wert. Schreibende Member verändern die empfangende
+Collection und liefern sie zurück. `[]=` wird auf die registrierte schreibende
+Signatur für den Empfängertyp abgebildet. Ein direkter lesender `[]`-Aufruf wird
+ebenfalls über die registrierte Signatur aufgelöst. Die bisherigen Pfadknoten
+bleiben für verkettete und optionale Navigation erhalten.
+
+Im modernen Dialekt werden die früheren globalen Collection-Operationen durch
+diese Member ersetzt; Variablen und Properties werden mit `=` beschrieben.
+Der klassische Dialekt behält seine bisherigen Aufrufe für bestehende Templates.
+
+Beispiele:
+
+```text
+${input.name.length()}
+${let lines: list<string> = ["a"]; lines.add("b"); lines.get(1)}
+${let prices: map<string, integer> = {}; prices["book"] = 12; prices["book"]}
+```
+
+In der modernen Syntax sind die bisherigen globalen Collection-Funktionen nicht mehr
+Teil des Funktionsraums; die klassische Syntax bleibt für vorhandene Templates erhalten.
+
 
 Wenn eine neue Funktion gebaut wird, zuerst fragen:
 

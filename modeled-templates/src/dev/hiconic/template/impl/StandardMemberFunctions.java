@@ -1,0 +1,157 @@
+package dev.hiconic.template.impl;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import com.braintribe.gm.model.reason.Maybe;
+import com.braintribe.gm.model.reason.essential.InvalidArgument;
+import com.braintribe.model.generic.reflection.EntityType;
+import com.braintribe.model.generic.reflection.Property;
+import com.braintribe.model.generic.reflection.SimpleTypes;
+import com.braintribe.model.generic.value.ValueDescriptor;
+
+import dev.hiconic.template.api.MemberFunctionExpert;
+import dev.hiconic.template.api.MemberFunctionTypes;
+import dev.hiconic.template.api.TemplateEvaluationContext;
+import dev.hiconic.template.api.TemplateExpertRegistry;
+import dev.hiconic.template.model.core.MemberFunctionDefinition;
+import dev.hiconic.template.model.core.MemberFunctionParameter;
+import dev.hiconic.template.model.core.MemberTypePattern;
+import dev.hiconic.template.model.core.vd.MemberCall;
+import dev.hiconic.template.model.core.vd.member.*;
+
+/** A small standard library. The registration is the single source for parsing and Explate. */
+public final class StandardMemberFunctions {
+    private StandardMemberFunctions() {}
+    /** Legacy collection operations whose modern spelling is a member call. */
+    public static boolean supersedesGlobal(EntityType<?> type) {
+        return type == dev.hiconic.template.model.core.vd.Size.T
+                || type == dev.hiconic.template.model.core.vd.Contains.T
+                || type == dev.hiconic.template.model.core.vd.ContainsKey.T
+                || type == dev.hiconic.template.model.core.vd.ContainsValue.T
+                || dev.hiconic.template.model.core.vd.CollectionEdit.T.isAssignableFrom(type);
+    }
+
+    public static boolean supersedesGlobal(String name) {
+        return java.util.Set.of("size", "contains", "containsKey", "containsValue", "contains-key",
+                "contains-value", "append", "insert", "addToSet", "add-to-set", "put", "remove",
+                "removeAt", "remove-at").contains(name);
+    }
+    private static final MemberTypePattern STRING = MemberFunctionTypes.exact(SimpleTypes.TYPE_STRING.getTypeSignature());
+    private static final MemberTypePattern INTEGER = MemberFunctionTypes.exact(SimpleTypes.TYPE_INTEGER.getTypeSignature());
+    private static final MemberTypePattern BOOLEAN = MemberFunctionTypes.exact(SimpleTypes.TYPE_BOOLEAN.getTypeSignature());
+    private static final MemberTypePattern T = MemberFunctionTypes.variable("T");
+    private static final MemberTypePattern K = MemberFunctionTypes.variable("K");
+    private static final MemberTypePattern V = MemberFunctionTypes.variable("V");
+
+    public static void register(TemplateExpertRegistry registry) {
+        register(registry, StringLength.T, "string.length", "length", STRING, INTEGER, null, false,
+                "Number of characters in the string.", (c, call) -> Maybe.complete(((String) value(c, call, "receiver")).length()));
+        register(registry, StringContains.T, "string.contains", "contains", STRING, BOOLEAN, null, false,
+                "Whether the string contains the given text.", (c, call) -> Maybe.complete(((String) value(c, call, "receiver"))
+                        .contains((String) value(c, call, "text"))), parameter("text", STRING));
+        register(registry, NumberAbs.T, "number.abs", "abs", MemberFunctionTypes.number(), MemberFunctionTypes.variable("R"), null, false,
+                "Absolute value of a number.", (c, call) -> {
+                    Object number = value(c, call, "receiver");
+                    if (number instanceof Integer n) return Maybe.complete(Math.abs(n));
+                    if (number instanceof Long n) return Maybe.complete(Math.abs(n));
+                    if (number instanceof Float n) return Maybe.complete(Math.abs(n));
+                    if (number instanceof Double n) return Maybe.complete(Math.abs(n));
+                    return Maybe.complete(((BigDecimal) number).abs());
+                });
+        MemberTypePattern list = MemberFunctionTypes.list(T);
+        register(registry, ListSize.T, "list.size", "size", list, INTEGER, null, false,
+                "Number of elements.", (c, call) -> Maybe.complete(((List<?>) value(c, call, "receiver")).size()));
+        register(registry, ListGet.T, "list.get", "get", list, T, "[]", false,
+                "Element at a zero-based index; also list[index].", (c, call) -> {
+                    List<?> values = (List<?>) value(c, call, "receiver"); int i = (Integer) value(c, call, "index");
+                    return i < 0 || i >= values.size() ? invalid("List index out of bounds: " + i) : Maybe.complete(values.get(i));
+                }, parameter("index", INTEGER));
+        register(registry, ListContains.T, "list.contains", "contains", list, BOOLEAN, null, false,
+                "Whether the list contains a value.", (c, call) -> Maybe.complete(((List<?>) value(c, call, "receiver"))
+                        .contains(value(c, call, "value"))), parameter("value", T));
+        register(registry, ListAdd.T, "list.add", "add", list, list, null, true,
+                "Append a value to the list.", (c, call) -> { List<Object> values = cast(value(c, call, "receiver"));
+                    values.add(value(c, call, "value")); return Maybe.complete(values); }, parameter("value", T));
+        register(registry, ListInsert.T, "list.insert", "insert", list, list, null, true,
+                "Insert a value before a zero-based index.", (c, call) -> {
+                    List<Object> values = cast(value(c, call, "receiver")); int i = (Integer) value(c, call, "index");
+                    if (i < 0 || i > values.size()) return invalid("List index out of bounds: " + i);
+                    values.add(i, value(c, call, "value")); return Maybe.complete(values);
+                }, parameter("index", INTEGER), parameter("value", T));
+        register(registry, ListRemove.T, "list.remove", "remove", list, list, null, true,
+                "Remove the first matching value from the list.", (c, call) -> {
+                    List<Object> values = cast(value(c, call, "receiver"));
+                    values.remove(value(c, call, "value")); return Maybe.complete(values);
+                }, parameter("value", T));
+        register(registry, ListSet.T, "list.set", "set", list, list, "[]=", true,
+                "Replace an element; also list[index] = value.", (c, call) -> {
+                    List<Object> values = cast(value(c, call, "receiver")); int i = (Integer) value(c, call, "index");
+                    if (i < 0 || i >= values.size()) return invalid("List index out of bounds: " + i);
+                    values.set(i, value(c, call, "value")); return Maybe.complete(values);
+                }, parameter("index", INTEGER), parameter("value", T));
+        register(registry, ListRemoveAt.T, "list.removeAt", "removeAt", list, list, null, true,
+                "Remove an element by index.", (c, call) -> {
+                    List<Object> values = cast(value(c, call, "receiver")); int i = (Integer) value(c, call, "index");
+                    if (i < 0 || i >= values.size()) return invalid("List index out of bounds: " + i);
+                    values.remove(i); return Maybe.complete(values);
+                }, parameter("index", INTEGER));
+        MemberTypePattern set = MemberFunctionTypes.set(T);
+        register(registry, SetSize.T, "set.size", "size", set, INTEGER, null, false,
+                "Number of distinct values.", (c, call) -> Maybe.complete(((Set<?>) value(c, call, "receiver")).size()));
+        register(registry, SetContains.T, "set.contains", "contains", set, BOOLEAN, null, false,
+                "Whether the set contains a value.", (c, call) -> Maybe.complete(((Set<?>) value(c, call, "receiver"))
+                        .contains(value(c, call, "value"))), parameter("value", T));
+        register(registry, SetAdd.T, "set.add", "add", set, set, null, true,
+                "Add a value to the set.", (c, call) -> { Set<Object> values = cast(value(c, call, "receiver"));
+                    values.add(value(c, call, "value")); return Maybe.complete(values); }, parameter("value", T));
+        register(registry, SetRemove.T, "set.remove", "remove", set, set, null, true,
+                "Remove a value from the set.", (c, call) -> { Set<Object> values = cast(value(c, call, "receiver"));
+                    values.remove(value(c, call, "value")); return Maybe.complete(values); }, parameter("value", T));
+        MemberTypePattern map = MemberFunctionTypes.map(K, V);
+        register(registry, MapSize.T, "map.size", "size", map, INTEGER, null, false,
+                "Number of entries.", (c, call) -> Maybe.complete(((Map<?, ?>) value(c, call, "receiver")).size()));
+        register(registry, MapGet.T, "map.get", "get", map, V, "[]", false,
+                "Value for a key; also map[key].", (c, call) -> Maybe.complete(((Map<?, ?>) value(c, call, "receiver"))
+                        .get(value(c, call, "key"))), parameter("key", K));
+        register(registry, MapContainsKey.T, "map.containsKey", "containsKey", map, BOOLEAN, null, false,
+                "Whether the map contains a key.", (c, call) -> Maybe.complete(((Map<?, ?>) value(c, call, "receiver"))
+                        .containsKey(value(c, call, "key"))), parameter("key", K));
+        register(registry, MapContainsValue.T, "map.containsValue", "containsValue", map, BOOLEAN, null, false,
+                "Whether the map contains a value.", (c, call) -> Maybe.complete(((Map<?, ?>) value(c, call, "receiver"))
+                        .containsValue(value(c, call, "value"))), parameter("value", V));
+        register(registry, MapPut.T, "map.put", "put", map, map, "[]=", true,
+                "Put a value for a key; also map[key] = value.", (c, call) -> {
+                    Map<Object, Object> values = cast(value(c, call, "receiver"));
+                    values.put(value(c, call, "key"), value(c, call, "value")); return Maybe.complete(values);
+                }, parameter("key", K), parameter("value", V));
+        register(registry, MapRemove.T, "map.remove", "remove", map, map, null, true,
+                "Remove an entry by key.", (c, call) -> { Map<Object, Object> values = cast(value(c, call, "receiver"));
+                    values.remove(value(c, call, "key")); return Maybe.complete(values); }, parameter("key", K));
+    }
+
+    private static Object value(TemplateEvaluationContext context, MemberCall call, String name) {
+        Property property = call.entityType().findProperty(name);
+        ValueDescriptor descriptor = property.getVdDirect(call);
+        return TemplateValues.evaluate(context, descriptor == null ? property.getDirect(call) : descriptor);
+    }
+    @SuppressWarnings("unchecked") private static <T> T cast(Object value) { return (T) value; }
+    private static <T> Maybe<T> invalid(String message) { return Maybe.empty(InvalidArgument.create(message)); }
+    private static MemberFunctionParameter parameter(String name, MemberTypePattern type) {
+        MemberFunctionParameter p = MemberFunctionParameter.T.create(); p.setName(name); p.setPropertyName(name); p.setType(type); return p;
+    }
+    private static <C extends MemberCall> void register(TemplateExpertRegistry registry, EntityType<C> invocationType,
+            String id, String name, MemberTypePattern receiver, MemberTypePattern result, String operator,
+            boolean writes, String description, MemberFunctionExpert<C> expert, MemberFunctionParameter... parameters) {
+        MemberFunctionDefinition definition = MemberFunctionDefinition.T.create();
+        definition.setFunctionId(id); definition.setName(name); definition.setInvocationType(invocationType.getTypeSignature());
+        definition.setReceiverProperty("receiver"); definition.setReceiverType(receiver); definition.setResultType(result);
+        definition.setOperator(operator); definition.setWritesReceiver(writes); definition.setDescription(description);
+        definition.setParameters(List.of(parameters));
+        if (operator != null) definition.setOperatorProperties(List.of(parameters).stream().map(MemberFunctionParameter::getPropertyName).toList());
+        registry.registerMemberFunction(invocationType, definition, expert);
+    }
+}

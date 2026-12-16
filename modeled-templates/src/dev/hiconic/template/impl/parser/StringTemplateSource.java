@@ -44,7 +44,7 @@ public final class StringTemplateSource implements TemplateSource {
 		for (int i = from; i + 1 < source.length(); i++) {
 			char ch = source.charAt(i);
 			if (((ch == '$' || ch == '#') && source.charAt(i + 1) == '{'
-					|| ch == '%' && source.charAt(i + 1) == '(') && !isEscaped(i))
+					|| ch == '%' && (source.charAt(i + 1) == '(' || source.charAt(i + 1) == '{')) && !isEscaped(i))
 				return i;
 		}
 		return -1;
@@ -53,6 +53,7 @@ public final class StringTemplateSource implements TemplateSource {
 	@Override
 	public MarkerToken scanMarker(int markerStart) {
 		char sigil = source.charAt(markerStart);
+		if (sigil == '%' && source.charAt(markerStart + 1) == '{') sigil = '@';
 		char closing = sigil == '%' ? ')' : '}';
 		int close = findMarkerEnd(markerStart + 2, closing);
 		if (close < 0)

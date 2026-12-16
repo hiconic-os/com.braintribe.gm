@@ -1,9 +1,9 @@
 package dev.hiconic.template.impl.transform;
 
-import dev.hiconic.template.model.core.output.CssEscape;
+import dev.hiconic.template.model.core.output.CssEsc;
 import dev.hiconic.template.model.core.output.CssOutput;
 
-public class CssEscaper extends AbstractEscaper<CssEscape, CssOutput> {
+public class CssEscaper extends AbstractEscaper<CssEsc, CssOutput> {
 	public CssEscaper() {
 		super(CssOutput.T);
 	}

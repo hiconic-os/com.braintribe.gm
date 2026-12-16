@@ -73,6 +73,11 @@ public final class TemplateFactory {
 				allowNoEscape, defaults, templates);
 	}
 
+	public TemplateFactory syntaxDialect(TemplateSyntaxDialect dialect) {
+		return options(options.withSyntaxDialect(dialect));
+	}
+	public TemplateSyntaxDialect syntaxDialect() { return options.syntaxDialect(); }
+
 	public TemplateFactory rootVariable(String rootVariable) {
 		return new TemplateFactory(this::prototypeRegistry, options, rootVariable, inputCmdResolver, expertCmdResolver,
 				allowNoEscape, defaults, templates);

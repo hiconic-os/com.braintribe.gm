@@ -23,6 +23,7 @@ import dev.hiconic.template.api.ValueConversionBinding;
 import dev.hiconic.template.impl.EvaluationPai;
 import dev.hiconic.template.model.core.OutputNode;
 import dev.hiconic.template.model.core.output.SafeOutput;
+import dev.hiconic.template.model.core.output.Neutral;
 import dev.hiconic.template.model.core.output.FormatDate;
 import dev.hiconic.template.model.core.vd.UnaryOperation;
 import dev.hiconic.template.model.parse.TextRange;
@@ -44,6 +45,11 @@ public class StandardOutputExpressionParser {
 		if (NullLiteral.is(parsed.get().value())) {
 			OutputNode output = OutputNode.T.create();
 			output.setOutput(null);
+			return Maybe.complete(output);
+		}
+		if (parsed.get().type() == Neutral.T) {
+			OutputNode output = OutputNode.T.create();
+			OutputNode.output.property().setVdDirect(output, (ValueDescriptor) parsed.get().value());
 			return Maybe.complete(output);
 		}
 		// Complete a bare expression to the sink's admitted output ceiling (default SafeOutput; a
@@ -105,11 +111,13 @@ public class StandardOutputExpressionParser {
 		}
 		if (!(descriptor instanceof UnaryOperation unary))
 			throw new IllegalStateException("Default conversion VD has no unary operand: " + binding.descriptorType());
+		var operand = unary.entityType().findProperty("operand");
 		if (input.value() instanceof ValueDescriptor vd)
-			UnaryOperation.operand.property().setVdDirect(unary, vd);
-		else unary.setOperand(input.value());
+			operand.setVdDirect(unary, vd);
+		else operand.setDirect(unary, input.value());
 		unary.setInputType(DefinitionTools.type(input.type().getTypeSignature()));
 		unary.setTypeSignature(binding.outputType().getTypeSignature());
+		resolver.recordOutputConversionInput(unary, input.type());
 		if (descriptor instanceof EnhancedEntity enhanced) enhanced.pushPai(new EvaluationPai());
 		return new ParsedValueExpression(descriptor, binding.outputType());
 	}

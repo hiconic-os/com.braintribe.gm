@@ -5,10 +5,10 @@ import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 import com.braintribe.model.generic.reflection.PropertyLiteral;
 
-import dev.hiconic.template.model.core.vd.UnaryOperation;
+import dev.hiconic.template.model.core.vd.DateUnaryOperation;
 
 @PositionalArguments({"operand", "pattern"})
-public interface FormatDate extends UnaryOperation {
+public interface FormatDate extends DateUnaryOperation {
 	EntityType<FormatDate> T = EntityTypes.T(FormatDate.class);
 
 	PropertyLiteral pattern = PropertyLiteral.of(T, "pattern");

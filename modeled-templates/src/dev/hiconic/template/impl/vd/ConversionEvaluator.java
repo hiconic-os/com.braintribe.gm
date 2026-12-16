@@ -29,12 +29,13 @@ public class ConversionEvaluator<V extends UnaryOperation> implements VdEvaluato
 		if (binding == null)
 			return Maybe.empty(InvalidArgument.create("No value conversion registered for "
 					+ descriptor.entityType().getTypeSignature()));
-		return convert(binding, context, descriptor, descriptor.getOperand());
+		var operand = descriptor.entityType().findProperty("operand");
+		return convert(binding, context, descriptor, operand.get(descriptor));
 	}
 
 	@Override
 	public Reason complete(ValidationContext context, V descriptor) {
-		GenericModelType inputType = context.getType(descriptor, UnaryOperation.operand);
+		GenericModelType inputType = context.getType(descriptor, descriptor.entityType().findProperty("operand"));
 		if (inputType == null) return InvalidArgument.create(descriptor.entityType().getShortName() + ".operand type is unknown");
 		ValueConversionBinding binding = registry.findConversion(descriptor.entityType(), inputType);
 		if (binding == null)

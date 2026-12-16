@@ -118,8 +118,8 @@ Concat
 Cast
 TypeOf DeclaredTypeOf Is AssignableTo
 FormatDate FormatNumber
-HtmlEsc XmlEscape JsonEscape JavaScriptEscape CssEscape
-UrlComponentEscape JavaLiteralEscape NoEscape
+HtmlEsc XmlEsc JsonEsc JsStrEsc CssEsc
+UrlEsc JavaStrEsc NoEsc
 ```
 
 `TypeOf` liefert den konkreten Runtime-Typ, `DeclaredTypeOf` den completion-time bekannten Typ. `Eq`/`Ne` vergleichen TypeReferences über Signatures, inferieren aber bewusst nicht einen `object`-Operanden aus dem anderen; dort `(type ...)` benutzen.
@@ -158,7 +158,7 @@ Fehler tragen Source-Ranges. Binder-/Completion-/Constraint-Fehler besitzen gena
 - PlainList/PlainSet/PlainMap bewahren parametrisierte Typinformation.
 - Collection-Werte werden rekursiv materialisiert und nur bei tatsächlichen VD-Änderungen kopiert.
 - Output-Sicherheit ist typisiert (`HtmlOutput`, `JsonOutput`, ...), nicht nur Konvention.
-- Factory-Profile registrieren Default-Konversionen; `NoEscape` bleibt explizit und policy-gesteuert.
+- Factory-Profile registrieren Default-Konversionen; `NoEsc` bleibt explizit und policy-gesteuert.
 - Locale, Zone und Formatierung haben modellierte Defaults und explizite Overrides.
 
 ## 8. Erweiterungsmodell

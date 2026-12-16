@@ -6,6 +6,6 @@ import com.braintribe.model.generic.reflection.EntityTypes;
 
 /** Returns the concrete reflected runtime type of its operand. */
 @PositionalArguments("operand")
-public interface TypeOf extends UnaryOperation {
+public interface TypeOf extends ObjectUnaryOperation {
 	EntityType<TypeOf> T = EntityTypes.T(TypeOf.class);
 }

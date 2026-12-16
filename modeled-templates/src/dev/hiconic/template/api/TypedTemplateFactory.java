@@ -67,7 +67,7 @@ public final class TypedTemplateFactory<I> {
 
 	/** Parse an HTML document through its DOM so structural loops can use visible steering elements. */
 	public Maybe<Template<I>> parseHtml(String source) {
-		return parse(HtmlDomTemplate.expand(Objects.requireNonNull(source, "source")));
+		return parse(HtmlDomTemplate.expand(Objects.requireNonNull(source, "source"), factory.syntaxDialect()));
 	}
 
 	/**
@@ -83,6 +83,7 @@ public final class TypedTemplateFactory<I> {
 		StandardTemplateApiResolver resolver = new StandardTemplateApiResolver(
 				registry, rootType, factory.rootVariable(), inputCmdResolver, expertCmdResolver,
 				factory.templates());
+		resolver.setSyntaxDialect(factory.options().syntaxDialect());
 		StandardTemplateParser parser = new StandardTemplateParser(resolver, resolver, factory.options());
 		Maybe<TemplateNode> parsed = parser.parse(source);
 		if (parsed.isUnsatisfied())

@@ -6,6 +6,6 @@ import com.braintribe.model.generic.reflection.EntityTypes;
 
 /** Returns the validation-time type recorded for its operand. */
 @PositionalArguments("operand")
-public interface DeclaredTypeOf extends UnaryOperation {
+public interface DeclaredTypeOf extends ObjectUnaryOperation {
 	EntityType<DeclaredTypeOf> T = EntityTypes.T(DeclaredTypeOf.class);
 }

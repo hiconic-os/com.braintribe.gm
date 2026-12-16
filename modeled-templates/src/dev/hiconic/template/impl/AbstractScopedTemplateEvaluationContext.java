@@ -52,10 +52,19 @@ public abstract class AbstractScopedTemplateEvaluationContext implements Templat
 
 	@Override
 	public void withSymbolVariables(Map<Symbol, Object> variables, Runnable evaluation) {
+		withSymbolVariables(variables, evaluation, false);
+	}
+
+	@Override
+	public void withMutableSymbolVariables(Map<Symbol, Object> variables, Runnable evaluation) {
+		withSymbolVariables(variables, evaluation, true);
+	}
+
+	private void withSymbolVariables(Map<Symbol, Object> variables, Runnable evaluation, boolean mutable) {
 		Map<String, Binding> names = new LinkedHashMap<>();
 		IdentityHashMap<Symbol, Binding> identities = new IdentityHashMap<>();
 		variables.forEach((symbol, value) -> {
-			Binding binding = new Binding(value, false);
+			Binding binding = new Binding(value, mutable);
 			names.put(symbol.getName(), binding);
 			identities.put(symbol, binding);
 		});

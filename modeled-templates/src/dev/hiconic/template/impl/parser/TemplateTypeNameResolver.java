@@ -49,7 +49,7 @@ public class TemplateTypeNameResolver {
 		Maybe<EntityType<?>> explicitAlias = resolveExplicitAlias(name, usage);
 		if (explicitAlias.isSatisfied())
 			return explicitAlias;
-		if (isLowerKebabCase(name))
+		if (isLowerKebabCase(name) || isLowerCamelCase(name))
 			return resolveFunctionalAlias(name, usage);
 		return resolveModelType(name, usage);
 	}
@@ -113,7 +113,10 @@ public class TemplateTypeNameResolver {
 
 	private Collection<String> functionalAliases(EntityType<?> type) {
 		Collection<String> configured = aliases.apply(type);
-		return configured != null ? configured : List.of(toLowerKebabCase(type.getShortName()));
+		if (configured != null) return configured;
+		String camel = toLowerCamelCase(type.getShortName());
+		String kebab = toLowerKebabCase(type.getShortName());
+		return camel.equals(kebab) ? List.of(camel) : List.of(camel, kebab);
 	}
 
 	public List<String> aliasesForAssignableClauses(EntityType<?> expectedType) {
@@ -173,6 +176,14 @@ public class TemplateTypeNameResolver {
 
 	public static boolean isLowerKebabCase(String name) {
 		return name.matches("[a-z][a-z0-9]*(?:-[a-z0-9]+)*");
+	}
+
+	public static boolean isLowerCamelCase(String name) {
+		return name.matches("[a-z][A-Za-z0-9]*");
+	}
+
+	public static String toLowerCamelCase(String shortName) {
+		return Character.toLowerCase(shortName.charAt(0)) + shortName.substring(1);
 	}
 
 	public static String toLowerKebabCase(String shortName) {

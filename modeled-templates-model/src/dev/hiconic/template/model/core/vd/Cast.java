@@ -8,7 +8,7 @@ import com.braintribe.model.generic.reflection.PropertyLiteral;
 import dev.hiconic.template.model.core.TypeReference;
 
 @PositionalArguments({"operand", "target"})
-public interface Cast extends UnaryOperation {
+public interface Cast extends ObjectUnaryOperation {
 	EntityType<Cast> T = EntityTypes.T(Cast.class);
 	PropertyLiteral target = PropertyLiteral.of(T, "target");
 

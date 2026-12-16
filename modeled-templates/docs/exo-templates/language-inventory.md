@@ -112,7 +112,7 @@ Examples include:
 - strings: `concat`, `like`;
 - collections: `size`, `contains`, `contains-key`, `contains-value`;
 - typing: `type`, `type-of`, `declared-type-of`, `is`, `assignable-to`;
-- conversions: `html-esc`, `xml-escape`, `json-escape`, `css-escape`, `url-component-escape`, `java-literal-escape`, `format-date`, `format-number`, `no-escape`.
+- conversions: `html-esc`, `xml-esc`, `json-esc`, `css-esc`, `url-esc`, `java-str-esc`, `format-date`, `format-number`, `no-esc`.
 
 Value descriptors are ordinary model entities with experts.
 

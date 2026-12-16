@@ -1,9 +1,9 @@
 package dev.hiconic.template.impl.transform;
 
-import dev.hiconic.template.model.core.output.UrlComponentEscape;
+import dev.hiconic.template.model.core.output.UrlEsc;
 import dev.hiconic.template.model.core.output.UrlComponentOutput;
 
-public class UrlComponentEscaper extends AbstractEscaper<UrlComponentEscape, UrlComponentOutput> {
+public class UrlComponentEscaper extends AbstractEscaper<UrlEsc, UrlComponentOutput> {
 	public UrlComponentEscaper() {
 		super(UrlComponentOutput.T);
 	}

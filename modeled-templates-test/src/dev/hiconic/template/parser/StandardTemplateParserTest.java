@@ -52,7 +52,7 @@ import dev.hiconic.template.model.core.output.FormatDate;
 import dev.hiconic.template.model.core.output.HtmlEsc;
 import dev.hiconic.template.model.core.output.RawOutput;
 import dev.hiconic.template.model.core.output.SafeOutput;
-import dev.hiconic.template.model.core.output.UrlComponentEscape;
+import dev.hiconic.template.model.core.output.UrlEsc;
 import dev.hiconic.template.model.core.vd.UnaryOperation;
 import dev.hiconic.template.model.parse.TemplateParseError;
 import dev.hiconic.template.model.parse.TextRange;
@@ -330,7 +330,7 @@ public class StandardTemplateParserTest {
 	}
 
 	private static ValueDescriptor nestedOperandDescriptor(UnaryOperation operation) {
-		ValueDescriptor descriptor = UnaryOperation.operand.property().getVdDirect(operation);
+		ValueDescriptor descriptor = operation.entityType().findProperty("operand").getVdDirect(operation);
 		assertTrue(descriptor instanceof ValueDescriptor);
 		return descriptor;
 	}

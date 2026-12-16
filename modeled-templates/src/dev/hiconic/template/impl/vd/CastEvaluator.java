@@ -28,7 +28,7 @@ public class CastEvaluator implements VdEvaluator<Cast, Object> {
 	@Override
 	public Reason complete(ValidationContext context, Cast descriptor) {
 		if (descriptor.getTarget() == null) return InvalidArgument.create("Cast.target must not be null");
-		GenericModelType source = context.getType(descriptor, UnaryOperation.operand);
+		GenericModelType source = context.getType(descriptor, descriptor.entityType().findProperty("operand"));
 		GenericModelType target = context.resolveType(descriptor.getTarget().getTypeSignature());
 		if (source == null || target == null) return InvalidArgument.create("Cast source or target type is unknown");
 		if (!source.isAssignableFrom(target) && !target.isAssignableFrom(source))

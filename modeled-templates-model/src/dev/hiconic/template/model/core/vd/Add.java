@@ -3,7 +3,9 @@ package dev.hiconic.template.model.core.vd;
 import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 import com.braintribe.model.generic.annotation.meta.PositionalArguments;
+import com.braintribe.model.generic.annotation.meta.Alias;
 
+@Alias("+")
 @PositionalArguments({"left", "right"})
 public interface Add extends ArithmeticOperation {
 	EntityType<Add> T = EntityTypes.T(Add.class);
