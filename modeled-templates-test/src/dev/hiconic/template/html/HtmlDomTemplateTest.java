@@ -2,7 +2,6 @@ package dev.hiconic.template.html;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.util.List;
@@ -14,6 +13,7 @@ import com.braintribe.gm.model.reason.Maybe;
 
 import dev.hiconic.template.api.Template;
 import dev.hiconic.template.api.TemplateFactories;
+import dev.hiconic.template.api.TemplateSyntaxDialect;
 import dev.hiconic.template.impl.html.HtmlDomTemplate;
 import dev.hiconic.template.test.model.TemplateTestInput;
 import dev.hiconic.template.test.model.TestPerson;
@@ -30,10 +30,17 @@ public class HtmlDomTemplateTest {
     }
 
     @Test
-    public void tableSteeringRequiresExplicitScope() {
+    public void tableSteeringInfersRowScopeFromItsElement() {
         String source = "<table><tr><td>%(for-each input.persons p)</td></tr>"
                 + "<tr><td>${p.name}</td></tr><tr><td>%(end)</td></tr></table>";
-        assertThrows(IllegalArgumentException.class, () -> HtmlDomTemplate.expand(source));
+        assertEquals(List.of("Ada", "Bob"), Jsoup.parseBodyFragment(render(source)).select("tr td").eachText());
+    }
+
+    @Test
+    public void modernTableSteeringInfersRowScopeFromItsElement() {
+        String source = "<table><tr><td>%(forEach(input.persons, person))</td></tr>"
+                + "<tr><td>${person.name}</td></tr><tr><td>%(end)</td></tr></table>";
+        assertEquals(List.of("Ada", "Bob"), Jsoup.parseBodyFragment(renderModern(source)).select("tr td").eachText());
     }
 
     @Test
@@ -60,6 +67,15 @@ public class HtmlDomTemplateTest {
         assertTrue(parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify(), parsed.isSatisfied());
         TemplateTestInput input = TemplateTestInput.T.create();
         input.setTitle("Demo");
+        input.setPersons(List.of(person("Ada"), person("Bob")));
+        return parsed.get().evaluateToString(input);
+    }
+
+    private static String renderModern(String source) {
+        Maybe<Template<TemplateTestInput>> parsed = TemplateFactories.html()
+                .syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TemplateTestInput.T).parseHtml(source);
+        assertTrue(parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify(), parsed.isSatisfied());
+        TemplateTestInput input = TemplateTestInput.T.create();
         input.setPersons(List.of(person("Ada"), person("Bob")));
         return parsed.get().evaluateToString(input);
     }

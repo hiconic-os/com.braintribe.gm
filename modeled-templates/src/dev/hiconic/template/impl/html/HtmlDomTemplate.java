@@ -202,9 +202,7 @@ public final class HtmlDomTemplate {
         Matcher promotion = PROMOTION.matcher(instruction);
         Scope requested;
         if (promotion.find()) requested = Scope.valueOf(promotion.group(1).replaceAll("([a-z])([A-Z])", "$1_$2").toUpperCase());
-        else if (host == Scope.LIST_ITEM) requested = Scope.LIST_ITEM;
-        else throw new IllegalArgumentException("HTML table steering elements require promote: (Row scaffold: true)"
-                + " or promote: (Cell scaffold: true)");
+        else requested = host;
         if (host != requested) {
             if (host == Scope.ROW && requested == Scope.CELL) return null;
             throw new IllegalArgumentException("HTML promotion " + requested + " does not match <"
@@ -218,9 +216,17 @@ public final class HtmlDomTemplate {
                         + instruction.substring(promotion.end() - 1);
         } else if (modernCall)
             instruction = instruction.substring(0, instruction.length() - 1)
-                    + ", promote: (ListItem scaffold: true))";
-        else instruction += " promote: (ListItem scaffold: true)";
+                    + ", promote: (" + scopeName(requested) + " scaffold: true))";
+        else instruction += " promote: (" + scopeName(requested) + " scaffold: true)";
         return new Control(instruction, host, false);
+    }
+
+    private static String scopeName(Scope scope) {
+        return switch (scope) {
+            case LIST_ITEM -> "ListItem";
+            case ROW -> "Row";
+            case CELL -> "Cell";
+        };
     }
 
     private static String markerOnlyInstruction(Element element, List<String> markers) {
