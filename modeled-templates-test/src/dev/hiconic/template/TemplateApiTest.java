@@ -200,6 +200,10 @@ public class TemplateApiTest {
 		assertEquals("yes", modern.parse("%(if(true))yes%(else)no%(end)").get().evaluateToString("ignored"));
 		assertEquals("AdaGrace", modern.parse("%(forEach(list<string>[\"Ada\", \"Grace\"], name))${name}%(end)")
 				.get().evaluateToString("ignored"));
+		assertEquals("AdaGrace", modern.parse("%(forEach(const name in list<string>[\"Ada\", \"Grace\"]))${name}%(end)")
+				.get().evaluateToString("ignored"));
+		assertEquals("AdaGrace", modern.parse("%(forEach(const name of list<string>[\"Ada\", \"Grace\"]))${name}%(end)")
+				.get().evaluateToString("ignored"));
 		assertEquals("a1", modern.parse("%(const items: map<string,integer> = {\"a\": 1})%(forEachEntry(items, key: key, value: value))${key}${value}%(end)")
 				.get().evaluateToString("ignored"));
 		assertEquals("<b>Ada</b>", modern.parse("%(declareInstruction(greet, {name string}))<b>${name}</b>%(end)%(greet(\"Ada\"))")

@@ -388,11 +388,14 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 			Maybe<ModernCall> call = parseModernCall(invocation);
 			if (call != null) {
 				if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
-				if (isDeclarationForm(call.get().name())) return resolveDeclaration(invocation);
-				Maybe<EntityType<? extends DirectiveNode>> type = resolveDirectiveType(call.get().name());
+				ModernCall normalized = modernForEachBinding(call.get());
+				if (normalized == null)
+					return Maybe.empty(ParseError.create("Expected forEach(const item in collection)"));
+				if (isDeclarationForm(normalized.name())) return resolveDeclaration(invocation);
+				Maybe<EntityType<? extends DirectiveNode>> type = resolveDirectiveType(normalized.name());
 				return type.isSatisfied()
-						? reflectedInstructionNormalizer.normalize(type.get(), call.get().arguments())
-						: instructionCallResolver.resolve(call.get().name(), call.get().arguments());
+						? reflectedInstructionNormalizer.normalize(type.get(), normalized.arguments())
+						: instructionCallResolver.resolve(normalized.name(), normalized.arguments());
 			}
 		}
 
@@ -425,6 +428,21 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return typedArguments.isSatisfied()
 				? reflectedInstructionNormalizer.normalize(type.get(), typedArguments.get())
 				: Maybe.empty(typedArguments.whyUnsatisfied());
+	}
+
+	private static ModernCall modernForEachBinding(ModernCall call) {
+		if (!call.name().equals("forEach") && !call.name().equals("for-each")) return call;
+		if (call.arguments().isEmpty()) return call;
+		ParsedArgument first = call.arguments().getFirst();
+		if (first.name() != null || first.source() == null || !first.source().matches("(?s)^const\\s+.*")) return call;
+		var binding = java.util.regex.Pattern.compile("(?s)^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(?:in|of)\\s+(.+)$")
+				.matcher(first.source().trim());
+		if (!binding.matches()) return null;
+		List<ParsedArgument> arguments = new ArrayList<>();
+		arguments.add(new ParsedArgument(null, binding.group(2).trim(), first.range()));
+		arguments.add(new ParsedArgument(null, binding.group(1), first.range()));
+		arguments.addAll(call.arguments().subList(1, call.arguments().size()));
+		return new ModernCall(call.name(), arguments);
 	}
 
 	private Maybe<Var> resolveModernTemplateBinding(String invocation, String keyword) {
