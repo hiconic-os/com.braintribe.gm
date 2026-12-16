@@ -1,17 +1,22 @@
 package dev.hiconic.template.impl;
 
 import java.math.BigDecimal;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.braintribe.gm.model.reason.Maybe;
 import com.braintribe.gm.model.reason.essential.InvalidArgument;
+import com.braintribe.gm.model.reason.essential.InternalError;
 import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.Property;
 import com.braintribe.model.generic.reflection.SimpleTypes;
 import com.braintribe.model.generic.value.ValueDescriptor;
+import com.braintribe.model.resource.Resource;
 
 import dev.hiconic.template.api.MemberFunctionExpert;
 import dev.hiconic.template.api.MemberFunctionTypes;
@@ -26,6 +31,7 @@ import dev.hiconic.template.model.core.vd.member.*;
 /** A small standard library. The registration is the single source for parsing and Explate. */
 public final class StandardMemberFunctions {
     private StandardMemberFunctions() {}
+    private static final int MAX_DATA_URL_BYTES = 16 * 1024 * 1024;
     /** Legacy collection operations whose modern spelling is a member call. */
     public static boolean supersedesGlobal(EntityType<?> type) {
         return type == dev.hiconic.template.model.core.vd.Size.T
@@ -62,6 +68,10 @@ public final class StandardMemberFunctions {
                     if (number instanceof Double n) return Maybe.complete(Math.abs(n));
                     return Maybe.complete(((BigDecimal) number).abs());
                 });
+        register(registry, ResourceDataUrl.T, "resource.dataUrl", "dataUrl",
+                MemberFunctionTypes.exact(Resource.T.getTypeSignature()), STRING, null, false,
+                "Encode the resource as a Base64 data URL for an HTML attribute.",
+                (context, call) -> dataUrl((Resource) value(context, call, "receiver")));
         MemberTypePattern list = MemberFunctionTypes.list(T);
         register(registry, ListSize.T, "list.size", "size", list, INTEGER, null, false,
                 "Number of elements.", (c, call) -> Maybe.complete(((List<?>) value(c, call, "receiver")).size()));
@@ -137,6 +147,24 @@ public final class StandardMemberFunctions {
         Property property = call.entityType().findProperty(name);
         ValueDescriptor descriptor = property.getVdDirect(call);
         return TemplateValues.evaluate(context, descriptor == null ? property.getDirect(call) : descriptor);
+    }
+    private static Maybe<Object> dataUrl(Resource resource) {
+        if (resource == null)
+            return invalid("Cannot create a data URL from a null resource");
+        String mimeType = resource.getMimeType();
+        if (mimeType == null || !mimeType.matches("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+"))
+            return invalid("Resource dataUrl() requires a valid MIME type without parameters");
+        Long size = resource.getFileSize();
+        if (size != null && size > MAX_DATA_URL_BYTES)
+            return invalid("Resource is too large for a data URL (limit: 16 MiB)");
+        try (InputStream stream = resource.openStream()) {
+            byte[] content = stream.readNBytes(MAX_DATA_URL_BYTES + 1);
+            if (content.length > MAX_DATA_URL_BYTES)
+                return invalid("Resource is too large for a data URL (limit: 16 MiB)");
+            return Maybe.complete("data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(content));
+        } catch (IOException | RuntimeException e) {
+            return InternalError.from(e, "Could not read resource for dataUrl()").asMaybe();
+        }
     }
     @SuppressWarnings("unchecked") private static <T> T cast(Object value) { return (T) value; }
     private static <T> Maybe<T> invalid(String message) { return Maybe.empty(InvalidArgument.create(message)); }

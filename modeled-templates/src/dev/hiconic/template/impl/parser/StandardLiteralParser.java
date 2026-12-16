@@ -2,9 +2,17 @@ package dev.hiconic.template.impl.parser;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAccessor;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import com.braintribe.gm.model.reason.Maybe;
 import com.braintribe.gm.model.reason.essential.ParseError;
@@ -49,7 +57,7 @@ public class StandardLiteralParser {
 			if (literal.contains("::"))
 				return parseQualifiedEnum(literal, expectedType);
 			if (literal.startsWith("\""))
-				return stringLiteral(literal, SimpleTypes.TYPE_STRING);
+				return quotedLiteral(literal);
 
 			int colon = literal.indexOf(':');
 			if (colon > 0) {
@@ -185,6 +193,61 @@ public class StandardLiteralParser {
 
 	private Maybe<ParsedLiteral> stringLiteral(String literal, GenericModelType type) {
 		return complete(decodeQuoted(literal), type);
+	}
+
+	private Maybe<ParsedLiteral> quotedLiteral(String literal) {
+		int closing = closingQuote(literal);
+		if (closing < 0)
+			return error("Unterminated string literal");
+		String quoted = literal.substring(0, closing + 1);
+		String suffix = literal.substring(closing + 1);
+		if (suffix.isEmpty())
+			return stringLiteral(quoted, SimpleTypes.TYPE_STRING);
+		if (suffix.equals("d"))
+			return complete(parseDate(decodeQuoted(quoted), null), SimpleTypes.TYPE_DATE);
+		if (suffix.startsWith("d(\"") && suffix.endsWith("\")")) {
+			String pattern = decodeQuoted(suffix.substring(2, suffix.length() - 1));
+			return complete(parseDate(decodeQuoted(quoted), pattern), SimpleTypes.TYPE_DATE);
+		}
+		return error("Unknown string literal suffix: " + suffix);
+	}
+
+	private int closingQuote(String literal) {
+		boolean escaped = false;
+		for (int i = 1; i < literal.length(); i++) {
+			char ch = literal.charAt(i);
+			if (ch == '"' && !escaped)
+				return i;
+			if (ch == '\\' && !escaped)
+				escaped = true;
+			else
+				escaped = false;
+		}
+		return -1;
+	}
+
+	private Date parseDate(String text, String pattern) {
+		TemporalAccessor parsed;
+		if (pattern == null) {
+			try {
+				parsed = DateTimeFormatter.ISO_DATE_TIME.parseBest(text, OffsetDateTime::from, LocalDateTime::from);
+			} catch (DateTimeParseException notDateTime) {
+				parsed = DateTimeFormatter.ISO_LOCAL_DATE.parse(text, LocalDate::from);
+			}
+		} else {
+			parsed = DateTimeFormatter.ofPattern(pattern, Locale.ROOT).parseBest(text, ZonedDateTime::from,
+					OffsetDateTime::from, LocalDateTime::from, LocalDate::from);
+		}
+		Instant instant;
+		if (parsed instanceof ZonedDateTime zoned)
+			instant = zoned.toInstant();
+		else if (parsed instanceof OffsetDateTime offset)
+			instant = offset.toInstant();
+		else if (parsed instanceof LocalDateTime local)
+			instant = local.toInstant(ZoneOffset.UTC);
+		else
+			instant = ((LocalDate) parsed).atStartOfDay().toInstant(ZoneOffset.UTC);
+		return Date.from(instant);
 	}
 
 	private String decodeQuoted(String literal) {

@@ -444,6 +444,17 @@ decimal:1.00
 date:"2026-07-11T00:00:00Z"
 ```
 
+Im modernen Dialekt lässt sich ein Datum als Stringliteral mit `d`-Suffix schreiben:
+`"2026-07-11"d` bezeichnet den Tagesbeginn in UTC, `"2026-07-11T14:30:00+02:00"d`
+denselben Zeitpunkt mit explizitem Offset. Ohne Offset gilt UTC. Ein abweichendes
+Eingabeformat wird am Literal angegeben, etwa `"11.07.2026"d("dd.MM.yyyy")`.
+Der Wert ist jeweils ein modelliertes `Date` und kann deshalb direkt als
+Funktionsargument dienen: `formatDate("2026-07-11"d, "yyyy-MM-dd")`.
+
+Binäre Ressourcen können in HTML-Attributen über die modellierte Memberfunktion
+`dataUrl()` eingebettet werden, etwa `<img src="${input.logo.dataUrl()}">`.
+Die Ressource benötigt einen MIME-Typ; die Ausgabe ist auf 16 MiB begrenzt.
+
 Ungetypte Literale werden soweit möglich aus dem Binding-Ziel inferiert. Entity-, List-, Set- und Map-Literale sowie ihre explizit typdekorierten Formen sind implementiert; die kontrollierte Verschachtelungsregel ist in Abschnitt 4.5 beschrieben.
 
 Im modernen Dialekt kann ein Entity-Typ direkt vor dem Objektliteral stehen. Ein deklarierter Zieltyp erlaubt die kürzere Form; verschachtelte Properties übernehmen ihren Typ aus dem Modell:

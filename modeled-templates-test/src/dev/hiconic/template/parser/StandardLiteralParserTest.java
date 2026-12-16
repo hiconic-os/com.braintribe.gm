@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+import java.time.Instant;
+import java.util.Date;
 
 import com.braintribe.gm.model.reason.Maybe;
 import com.braintribe.model.generic.reflection.SimpleTypes;
@@ -14,6 +16,20 @@ import dev.hiconic.template.test.model.TestColor;
 
 public class StandardLiteralParserTest {
 	private final StandardLiteralParser parser = new StandardLiteralParser();
+
+	@Test
+	public void parsesUtcDateLiteralsAndExplicitOffsets() {
+		assertEquals(Date.from(Instant.parse("2026-07-10T00:00:00Z")), parser.parse("\"2026-07-10\"d").get().value());
+		assertEquals(Date.from(Instant.parse("2026-07-10T12:30:00Z")),
+				parser.parse("\"2026-07-10T14:30:00+02:00\"d").get().value());
+		assertEquals(Date.from(Instant.parse("2026-07-10T14:30:00Z")),
+				parser.parse("\"2026-07-10T14:30:00\"d").get().value());
+		assertEquals(Date.from(Instant.parse("2026-07-10T00:00:00Z")),
+				parser.parse("\"10.07.2026\"d(\"dd.MM.yyyy\")").get().value());
+		assertEquals(SimpleTypes.TYPE_DATE, parser.parse("\"2026-07-10\"d").get().type());
+		assertTrue(parser.parse("\"10.07.2026\"d").isUnsatisfied());
+		assertTrue(parser.parse("\"2026-07-10\"d(\"bad pattern [\")").isUnsatisfied());
+	}
 
 	@Test
 	public void preservesExplicitLongAndFloatNumberTypes() {

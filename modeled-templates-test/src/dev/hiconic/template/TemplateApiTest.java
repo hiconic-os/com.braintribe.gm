@@ -6,6 +6,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.io.StringReader;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -19,6 +21,7 @@ import com.braintribe.gm.model.reason.Maybe;
 import com.braintribe.gm.model.reason.Reason;
 import com.braintribe.gm.model.reason.ReasonException;
 import com.braintribe.model.meta.GmMetaModel;
+import com.braintribe.model.resource.Resource;
 import com.braintribe.model.processing.meta.cmd.CmdResolverImpl;
 import com.braintribe.model.processing.meta.oracle.BasicModelOracle;
 
@@ -45,6 +48,25 @@ import dev.hiconic.template.test.model.TestPersonMemberRead;
 import dev.hiconic.template.test.model.TemplateTestInput;
 
 public class TemplateApiTest {
+	@Test
+	public void resourceDataUrlEmbedsContentInHtmlAndRejectsBadMimeType() {
+		var factory = TemplateFactories.html().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TemplateTestInput.T);
+		var parsed = factory.parse("<img src=\"${input.logo.dataUrl()}\">");
+		assertTrue(parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify(), parsed.isSatisfied());
+		Resource logo = Resource.createTransient(() -> new ByteArrayInputStream("png".getBytes(StandardCharsets.UTF_8)));
+		logo.setMimeType("image/png");
+		TemplateTestInput input = TemplateTestInput.T.create();
+		input.setLogo(logo);
+		assertEquals("<img src=\"data:image/png;base64,cG5n\">", parsed.get().evaluateToString(input));
+	}
+
+	@Test
+	public void dateSuffixWorksAsPositionalFunctionArgument() {
+		var parsed = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.withRoot(TemplateTestInput.T).parse("${formatDate(\"2026-07-10\"d, \"yyyy-MM-dd\")}");
+		assertTrue(parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify(), parsed.isSatisfied());
+		assertEquals("2026-07-10", parsed.get().evaluateToString(TemplateTestInput.T.create()));
+	}
 	@Test
 	public void modeledMemberFunctionsBindReceiverAndCollectionTypeVariables() {
 		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TestPerson.T);
