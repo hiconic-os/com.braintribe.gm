@@ -695,16 +695,22 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	@Override
 	public GenericModelType resolveType(String typeName) {
 		String normalized = normalizeTypeSignature(typeName);
-		GenericModelType reflected = GMF.getTypeReflection().findType(normalized);
-		if (reflected != null)
-			return reflected;
+		if (normalized == null)
+			return null;
+		// A short name belongs to the configured model space. Looking it up globally first can
+		// silently select an unrelated type with the same name (for example HTML Row in a Word template).
+		if (normalized.indexOf('.') >= 0) {
+			GenericModelType reflected = GMF.getTypeReflection().findType(normalized);
+			if (reflected != null)
+				return reflected;
+		}
 		GenericModelType resolved = resolveEntityType(inputTypeNameResolver, normalized);
 		if (resolved != null)
 			return resolved;
 		resolved = resolveEntityType(expertTypeNameResolver, normalized);
 		if (resolved != null)
 			return resolved;
-		return null;
+		return GMF.getTypeReflection().findType(normalized);
 	}
 
 	private static GenericModelType resolveEntityType(TemplateTypeNameResolver resolver, String typeName) {

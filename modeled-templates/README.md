@@ -71,6 +71,8 @@ Die ausführliche Semantik steht in `hiconic-template-system.md`, Abschnitt `15.
 
 `TemplateFactories.html().withRoot(...).parseHtml(source)` liest HTML über einen DOM-Parser und führt danach die normale modellierte Template-Evaluation aus. Anweisungen bleiben als sichtbarer Text im HTML; besondere `data-*`-Attribute sind nicht erforderlich. Der DOM-Schritt verbindet auch Ausdrücke, die ein WYSIWYG-Editor auf mehrere Inline-Textknoten verteilt hat.
 
+`Row`, `Cell` und `ListItem` sind gemeinsame `StructuralScope`-Typen im Kernmodell. Die Bedeutung eines solchen Scopes für konkrete Dokumentknoten legt die jeweilige Ausgabeform fest: HTML im DOM-Schritt, DOCX im Word-Adapter. Der Kernparser benötigt dafür keine HTML- oder Word-Knotenklassen.
+
 Ein Listeneintrag, der ausschließlich `%(for-each ...)` beziehungsweise `%(end)` enthält, dient als sichtbares Steuer-Item und erscheint nicht im Ergebnis. Die `ListItem`-Promotion mit `scaffold: true` wird dafür automatisch ergänzt:
 
 ```html
