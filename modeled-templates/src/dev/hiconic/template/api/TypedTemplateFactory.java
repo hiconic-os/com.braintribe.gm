@@ -47,6 +47,11 @@ public final class TypedTemplateFactory<I> {
 		return factory.rootVariable();
 	}
 
+	/** The expression dialect used when parsing this typed template. */
+	public TemplateSyntaxDialect syntaxDialect() {
+		return factory.syntaxDialect();
+	}
+
 	/** The evaluation defaults captured by this factory for both text and custom document sinks. */
 	public TemplateEvaluationDefaults defaults() {
 		return factory.defaults();
