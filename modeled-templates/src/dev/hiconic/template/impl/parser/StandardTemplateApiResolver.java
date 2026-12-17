@@ -1614,9 +1614,13 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		propertyPath.setRoot(variable);
 		List<PathAccess> accesses = new ArrayList<>();
 		while (cursor < source.length()) {
+			cursor = skipWhitespace(source, cursor);
+			if (cursor == source.length())
+				break;
 			if (source.startsWith("?.", cursor) || source.charAt(cursor) == '.') {
 				boolean optional = source.startsWith("?.", cursor);
 				cursor += optional ? 2 : 1;
+				cursor = skipWhitespace(source, cursor);
 				int segmentStart = cursor;
 				cursor = identifierEnd(source, cursor);
 				if (cursor == segmentStart)

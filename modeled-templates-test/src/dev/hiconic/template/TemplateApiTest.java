@@ -49,6 +49,20 @@ import dev.hiconic.template.test.model.TemplateTestInput;
 
 public class TemplateApiTest {
 	@Test
+	public void modernPropertyPathsAllowWhitespaceAroundAccessOperators() {
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TestPerson.T);
+		TestPerson person = TestPerson.T.create();
+		person.setName("Ada");
+		for (String expression : java.util.List.of("${input.name}", "${input. name}",
+				"${input . name}", "${input.\nname}", "${input ?. name}")) {
+			var parsed = factory.parse(expression);
+			assertTrue(expression + ": " + (parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify()), parsed.isSatisfied());
+			assertEquals(expression, "Ada", parsed.get().evaluateToString(person));
+		}
+		assertTrue(factory.parse("${input. noSuchProperty}").isUnsatisfied());
+	}
+
+	@Test
 	public void resourceDataUrlEmbedsContentInHtmlAndRejectsBadMimeType() {
 		var factory = TemplateFactories.html().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TemplateTestInput.T);
 		var parsed = factory.parse("<img src=\"${input.logo.dataUrl()}\">");
