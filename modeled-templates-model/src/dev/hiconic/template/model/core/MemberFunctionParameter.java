@@ -13,4 +13,6 @@ public interface MemberFunctionParameter extends GenericEntity {
 	void setPropertyName(String propertyName);
 	MemberTypePattern getType();
 	void setType(MemberTypePattern type);
+	boolean getOptional();
+	void setOptional(boolean optional);
 }

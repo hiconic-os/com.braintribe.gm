@@ -251,35 +251,20 @@ public final class StandardTemplateExperts {
 				dev.hiconic.temporal.model.LocalDateTime.T))
 			registry.registerConversion(FormatDate.T, temporalType, SimpleTypes.TYPE_STRING,
 					new dev.hiconic.template.impl.transform.FormatTemporalConversion());
-		registerNumberConversions(registry, false);
+		registerNumberConversions(registry);
 	}
 
 	private static void registerDateDefaults(TemplateExpertRegistry registry) {
 		registry.registerDefaultConversion(FormatDate.T, SimpleTypes.TYPE_DATE, SimpleTypes.TYPE_STRING, new FormatDateConversion());
-		for (var temporalType : java.util.List.of(dev.hiconic.temporal.model.Date.T,
-				dev.hiconic.temporal.model.LocalDate.T, dev.hiconic.temporal.model.Time.T,
-				dev.hiconic.temporal.model.LocalTime.T, dev.hiconic.temporal.model.DateTime.T,
-				dev.hiconic.temporal.model.LocalDateTime.T))
-			registry.registerDefaultConversion(FormatDate.T, temporalType, SimpleTypes.TYPE_STRING,
-					new dev.hiconic.template.impl.transform.FormatTemporalConversion());
-		registerNumberConversions(registry, true);
 	}
 
-	private static void registerNumberConversions(TemplateExpertRegistry registry, boolean defaultConversion) {
+	private static void registerNumberConversions(TemplateExpertRegistry registry) {
 		FormatNumberConversion conversion = new FormatNumberConversion();
-		if (defaultConversion) {
-			registry.registerDefaultConversion(FormatNumber.T, SimpleTypes.TYPE_INTEGER, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerDefaultConversion(FormatNumber.T, SimpleTypes.TYPE_LONG, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerDefaultConversion(FormatNumber.T, SimpleTypes.TYPE_FLOAT, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerDefaultConversion(FormatNumber.T, SimpleTypes.TYPE_DOUBLE, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerDefaultConversion(FormatNumber.T, SimpleTypes.TYPE_DECIMAL, SimpleTypes.TYPE_STRING, conversion);
-		} else {
-			registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_INTEGER, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_LONG, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_FLOAT, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_DOUBLE, SimpleTypes.TYPE_STRING, conversion);
-			registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_DECIMAL, SimpleTypes.TYPE_STRING, conversion);
-		}
+		registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_INTEGER, SimpleTypes.TYPE_STRING, conversion);
+		registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_LONG, SimpleTypes.TYPE_STRING, conversion);
+		registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_FLOAT, SimpleTypes.TYPE_STRING, conversion);
+		registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_DOUBLE, SimpleTypes.TYPE_STRING, conversion);
+		registry.registerConversion(FormatNumber.T, SimpleTypes.TYPE_DECIMAL, SimpleTypes.TYPE_STRING, conversion);
 	}
 
 	private static void registerValueDescriptors(TemplateExpertRegistry registry) {

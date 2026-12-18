@@ -31,6 +31,9 @@ public interface MemberFunctionDefinition extends GenericEntity {
 	void setOperator(String operator);
 	boolean getWritesReceiver();
 	void setWritesReceiver(boolean writesReceiver);
+	/** May be selected implicitly when converting the receiver to the result type. */
+	boolean getDefaultConversion();
+	void setDefaultConversion(boolean defaultConversion);
 	String getDescription();
 	void setDescription(String description);
 }

@@ -1038,8 +1038,10 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	private Maybe<ParsedValueExpression> normalizeMember(MemberFunctionBinding binding, ParsedValueExpression receiver,
 			List<ParsedArgument> arguments) {
 		var definition = binding.definition();
-		if (arguments.size() != definition.getParameters().size())
-			return Maybe.empty(ParseError.create(definition.getName() + " expects " + definition.getParameters().size() + " arguments"));
+		int required = (int) definition.getParameters().stream().filter(parameter -> !parameter.getOptional()).count();
+		if (arguments.size() < required || arguments.size() > definition.getParameters().size())
+			return Maybe.empty(ParseError.create(definition.getName() + " expects " + required + " to "
+					+ definition.getParameters().size() + " arguments"));
 		Map<String, GenericModelType> variables = MemberFunctionTypes.bind(definition.getReceiverType(), receiver.type());
 		Maybe<? extends MemberCall> normalized = reflectedEntityNormalizer.normalize((EntityType) binding.invocationType(), receiver, arguments);
 		if (normalized.isUnsatisfied()) return Maybe.empty(normalized.whyUnsatisfied());
@@ -1047,6 +1049,8 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		for (var parameter : definition.getParameters()) {
 			Property property = descriptor.entityType().findProperty(parameter.getPropertyName());
 			GenericModelType actual = getType(descriptor, property);
+			if (parameter.getOptional() && property.getDirect(descriptor) == null
+					&& property.getVdDirect(descriptor) == null) continue;
 			if (!isExplicitNull(descriptor, property)
 					&& (actual == null || !MemberFunctionTypes.match(parameter.getType(), actual, variables)))
 				return Maybe.empty(ParseError.create("Argument '" + parameter.getName() + "' is not assignable to its modeled type"));

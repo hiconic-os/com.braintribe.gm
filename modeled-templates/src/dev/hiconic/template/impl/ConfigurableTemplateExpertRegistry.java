@@ -118,6 +118,9 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 		for (var parameter : definition.getParameters())
 			if (parameter.getPropertyName() == null || invocationType.findProperty(parameter.getPropertyName()) == null)
 				throw new IllegalArgumentException("Unknown member argument property: " + id + "." + parameter.getName());
+		if (definition.getDefaultConversion() && (definition.getWritesReceiver()
+				|| definition.getParameters().stream().anyMatch(parameter -> !parameter.getOptional())))
+			throw new IllegalArgumentException("Default member conversion must be pure and callable without arguments: " + id);
 		if (definition.getOperator() != null && !definition.getOperator().isBlank()) {
 			if (definition.getOperatorProperties() == null
 					|| definition.getOperatorProperties().size() != definition.getParameters().size())

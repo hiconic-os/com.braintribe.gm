@@ -86,8 +86,11 @@ public class TemplateApiTest {
 				var root = parsed.get().rootNode();
 				var output = (dev.hiconic.template.model.core.OutputNode) (root instanceof SequenceNode sequence ? sequence.getNodes().getFirst() : root);
 				var html = (dev.hiconic.template.model.core.vd.UnaryOperation) dev.hiconic.template.model.core.OutputNode.output.property().getVdDirect(output);
-				var format = (dev.hiconic.template.model.core.vd.UnaryOperation) html.entityType().findProperty("operand").getVdDirect(html);
-				assertEquals(source, dev.hiconic.temporal.model.LocalDate.T.getTypeSignature(), format.getInputType().getTypeSignature());
+				var format = (dev.hiconic.template.model.core.vd.member.TemporalFormat)
+						html.entityType().findProperty("operand").getVdDirect(html);
+				var receiver = format.entityType().findProperty("receiver").getVdDirect(format);
+				assertEquals(source, dev.hiconic.temporal.model.LocalDate.T.getTypeSignature(),
+						((dev.hiconic.template.model.core.vd.ExplicitlyTypedDescriptor) receiver).getTypeSignature());
 			}
 			assertEquals(source, source.equals("${input.birthday}") ? "17.04.1982" : "12.04.1982",
 					parsed.get().evaluateToString(input));
@@ -104,6 +107,9 @@ public class TemplateApiTest {
 		var formatted = html.parse("<p>${input.birthday.format(\"yyyy&MM\")}</p>");
 		assertTrue(formatted.isSatisfied() ? "" : formatted.whyUnsatisfied().stringify(), formatted.isSatisfied());
 		assertEquals("<p>1982&amp;04</p>", formatted.get().evaluateToString(input));
+		var defaultMember = html.parse("<p>${input.birthday.format()}</p>");
+		assertTrue(defaultMember.isSatisfied() ? "" : defaultMember.whyUnsatisfied().stringify(), defaultMember.isSatisfied());
+		assertEquals("<p>17.04.1982</p>", defaultMember.get().evaluateToString(input));
 		input.setMeeting(Date.from(Instant.parse("2026-03-29T00:30:00Z")));
 		var calendar = factory.parse("${input.meeting.plusCalendar(DateOffset{1, ::day}).format(\"yyyy-MM-dd HH:mm\")}");
 		assertTrue(calendar.isSatisfied() ? "" : calendar.whyUnsatisfied().stringify(), calendar.isSatisfied());
@@ -1244,6 +1250,34 @@ public class TemplateApiTest {
 
 		assertTrue(maybe.isSatisfied() ? "" : maybe.whyUnsatisfied().stringify(), maybe.isSatisfied());
 		assertEquals("1.234,50", maybe.get().evaluateToString(1234.5d));
+		var modern = TemplateFactories.html().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.defaultLocale(Locale.GERMANY).defaultNumberFormat("#,##0.00").withRoot(Double.class);
+		var implicit = modern.parse("<p>${input}</p>");
+		assertTrue(implicit.isSatisfied() ? "" : implicit.whyUnsatisfied().stringify(), implicit.isSatisfied());
+		assertEquals("<p>1.234,50</p>", implicit.get().evaluateToString(1234.5d));
+		var member = modern.parse("<p>${input.format(\"0.0'&'\")}</p>");
+		assertTrue(member.isSatisfied() ? "" : member.whyUnsatisfied().stringify(), member.isSatisfied());
+		assertEquals("<p>1234,5&amp;</p>", member.get().evaluateToString(1234.5d));
+	}
+
+	@Test
+	public void ambiguousDefaultMemberConversionsRequireAnExplicitChoice() {
+		var factory = TemplateFactories.html().configure(registry -> {
+			var definition = dev.hiconic.template.model.core.MemberFunctionDefinition.T.create();
+			definition.setFunctionId("test.number.alternativeFormat");
+			definition.setName("alternativeFormat");
+			definition.setReceiverProperty("receiver");
+			definition.setReceiverType(dev.hiconic.template.api.MemberFunctionTypes.number());
+			definition.setResultType(dev.hiconic.template.api.MemberFunctionTypes.exact("string"));
+			definition.setParameters(java.util.List.of());
+			definition.setDefaultConversion(true);
+			registry.registerMemberFunction(dev.hiconic.template.model.core.vd.member.NumberAbs.T,
+					definition, (context, call) -> Maybe.complete("alternative"));
+		}).syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(Double.class);
+		var parsed = factory.parse("${input}");
+		assertTrue(parsed.isUnsatisfied());
+		assertTrue(parsed.whyUnsatisfied().stringify(),
+				parsed.whyUnsatisfied().stringify().contains("Ambiguous default value conversion"));
 	}
 
 	@Test

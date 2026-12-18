@@ -76,11 +76,11 @@ public final class StandardMemberFunctions {
                     (c, call) -> asObject(TemplateTemporalProjection.shift(
                             (dev.hiconic.temporal.model.TemporalValue) value(c, call, "receiver"),
                             (TimeSpan) value(c, call, "span"), true)), parameter("span", SPAN));
-            register(registry, TemporalFormat.T, "temporal." + id + ".format", "format", exactTemporal, STRING, null, false,
-                    "Format a temporal value with an explicit pattern; its type determines date, time and zone semantics.",
+            registerDefault(registry, TemporalFormat.T, "temporal." + id + ".format", "format", exactTemporal, STRING, null, false,
+                    "Format a temporal value with an optional pattern; its type determines date, time and zone semantics.",
                     (context, call) -> asObject(new dev.hiconic.template.impl.transform.FormatTemporalConversion().convert(
                             context, (dev.hiconic.temporal.model.TemporalValue) value(context, call, "receiver"),
-                            formatParams((String) value(context, call, "pattern")))), parameter("pattern", STRING));
+                            formatParams((String) value(context, call, "pattern")))), optionalParameter("pattern", STRING));
             if (temporalType == dev.hiconic.temporal.model.Date.T || temporalType == dev.hiconic.temporal.model.LocalDate.T
                     || temporalType == dev.hiconic.temporal.model.DateTime.T || temporalType == dev.hiconic.temporal.model.LocalDateTime.T) {
                 register(registry, TemporalPlusCalendar.T, "temporal." + id + ".plusCalendar", "plusCalendar",
@@ -131,6 +131,13 @@ public final class StandardMemberFunctions {
                     if (number instanceof Double n) return Maybe.complete(Math.abs(n));
                     return Maybe.complete(((BigDecimal) number).abs());
                 });
+        registerDefault(registry, dev.hiconic.template.model.core.vd.member.NumberFormat.T,
+                "number.format", "format", MemberFunctionTypes.number(), STRING, null, false,
+                "Format a number with an optional pattern or the configured default.",
+                (context, call) -> asObject(new dev.hiconic.template.impl.transform.FormatNumberConversion().convert(
+                        context, (Number) value(context, call, "receiver"),
+                        numberFormatParams((String) value(context, call, "pattern")))),
+                optionalParameter("pattern", STRING));
         register(registry, ResourceDataUrl.T, "resource.dataUrl", "dataUrl",
                 MemberFunctionTypes.exact(Resource.T.getTypeSignature()), STRING, null, false,
                 "Encode the resource as a Base64 data URL for an HTML attribute.",
@@ -217,6 +224,11 @@ public final class StandardMemberFunctions {
         params.setPattern(pattern);
         return params;
     }
+    private static dev.hiconic.template.model.core.output.FormatNumber numberFormatParams(String pattern) {
+        var params = dev.hiconic.template.model.core.output.FormatNumber.T.create();
+        params.setPattern(pattern);
+        return params;
+    }
     private static Maybe<Object> dataUrl(Resource resource) {
         if (resource == null)
             return invalid("Cannot create a data URL from a null resource");
@@ -241,13 +253,27 @@ public final class StandardMemberFunctions {
     private static MemberFunctionParameter parameter(String name, MemberTypePattern type) {
         MemberFunctionParameter p = MemberFunctionParameter.T.create(); p.setName(name); p.setPropertyName(name); p.setType(type); return p;
     }
+    private static MemberFunctionParameter optionalParameter(String name, MemberTypePattern type) {
+        MemberFunctionParameter p = parameter(name, type); p.setOptional(true); return p;
+    }
     private static <C extends MemberCall> void register(TemplateExpertRegistry registry, EntityType<C> invocationType,
             String id, String name, MemberTypePattern receiver, MemberTypePattern result, String operator,
             boolean writes, String description, MemberFunctionExpert<C> expert, MemberFunctionParameter... parameters) {
+        register(registry, invocationType, id, name, receiver, result, operator, writes, false, description, expert, parameters);
+    }
+    private static <C extends MemberCall> void registerDefault(TemplateExpertRegistry registry, EntityType<C> invocationType,
+            String id, String name, MemberTypePattern receiver, MemberTypePattern result, String operator,
+            boolean writes, String description, MemberFunctionExpert<C> expert, MemberFunctionParameter... parameters) {
+        register(registry, invocationType, id, name, receiver, result, operator, writes, true, description, expert, parameters);
+    }
+    private static <C extends MemberCall> void register(TemplateExpertRegistry registry, EntityType<C> invocationType,
+            String id, String name, MemberTypePattern receiver, MemberTypePattern result, String operator,
+            boolean writes, boolean defaultConversion, String description, MemberFunctionExpert<C> expert, MemberFunctionParameter... parameters) {
         MemberFunctionDefinition definition = MemberFunctionDefinition.T.create();
         definition.setFunctionId(id); definition.setName(name); definition.setInvocationType(invocationType.getTypeSignature());
         definition.setReceiverProperty("receiver"); definition.setReceiverType(receiver); definition.setResultType(result);
-        definition.setOperator(operator); definition.setWritesReceiver(writes); definition.setDescription(description);
+        definition.setOperator(operator); definition.setWritesReceiver(writes); definition.setDefaultConversion(defaultConversion);
+        definition.setDescription(description);
         definition.setParameters(List.of(parameters));
         if (operator != null) definition.setOperatorProperties(List.of(parameters).stream().map(MemberFunctionParameter::getPropertyName).toList());
         registry.registerMemberFunction(invocationType, definition, expert);

@@ -19,6 +19,8 @@ import com.braintribe.model.processing.meta.cmd.builders.PropertyMdResolver;
 import com.braintribe.model.time.DateOffsetUnit;
 
 import dev.hiconic.template.api.TemplateExpertRegistry;
+import dev.hiconic.template.api.MemberFunctionBinding;
+import dev.hiconic.template.api.MemberFunctionTypes;
 import dev.hiconic.template.api.ValueConversionBinding;
 import dev.hiconic.template.impl.EvaluationPai;
 import dev.hiconic.template.model.core.OutputNode;
@@ -26,6 +28,7 @@ import dev.hiconic.template.model.core.output.SafeOutput;
 import dev.hiconic.template.model.core.output.Neutral;
 import dev.hiconic.template.model.core.output.FormatDate;
 import dev.hiconic.template.model.core.vd.UnaryOperation;
+import dev.hiconic.template.model.core.vd.MemberCall;
 import dev.hiconic.template.model.parse.TextRange;
 import dev.hiconic.template.model.meta.DefaultTransformer;
 
@@ -85,12 +88,28 @@ public class StandardOutputExpressionParser {
 				if (targetType.isAssignableFrom(value.type())) return Maybe.complete(value);
 			}
 		}
-		List<ValueConversionBinding> chain = defaultChain(value.type(), targetType);
-		if (chain == null) return Maybe.empty(ParseError.create("Cannot find default value conversion from "
+		DefaultChain chain = defaultChain(value.type(), targetType);
+		if (chain.steps() == null) return Maybe.empty(ParseError.create("Cannot find default value conversion from "
 				+ (value.type() == null ? "<unknown>" : value.type().getTypeSignature()) + " to " + targetType.getTypeSignature()));
+		if (chain.ambiguous()) return Maybe.empty(ParseError.create("Ambiguous default value conversion from "
+				+ value.type().getTypeSignature() + " to " + targetType.getTypeSignature()
+				+ "; select a conversion explicitly"));
 		ParsedValueExpression current = value;
-		for (ValueConversionBinding binding : chain) current = apply(current, binding, metadata);
+		for (DefaultStep step : chain.steps()) current = step.member() == null
+				? apply(current, step.conversion(), metadata) : applyMember(current, step);
 		return Maybe.complete(current);
+	}
+
+	private ParsedValueExpression applyMember(ParsedValueExpression input, DefaultStep step) {
+		MemberFunctionBinding binding = step.member();
+		MemberCall descriptor = binding.invocationType().create();
+		var receiver = descriptor.entityType().findProperty(binding.definition().getReceiverProperty());
+		if (input.value() instanceof ValueDescriptor vd)
+			receiver.setVdDirect(descriptor, vd);
+		else receiver.setDirect(descriptor, input.value());
+		descriptor.setTypeSignature(step.outputType().getTypeSignature());
+		if (descriptor instanceof EnhancedEntity enhanced) enhanced.pushPai(new EvaluationPai());
+		return new ParsedValueExpression(descriptor, step.outputType());
 	}
 
 	private ParsedValueExpression apply(ParsedValueExpression input, ValueConversionBinding binding,
@@ -122,29 +141,58 @@ public class StandardOutputExpressionParser {
 		return new ParsedValueExpression(descriptor, binding.outputType());
 	}
 
-	private List<ValueConversionBinding> defaultChain(GenericModelType source, GenericModelType target) {
-		if (source == null) return null;
+	private DefaultChain defaultChain(GenericModelType source, GenericModelType target) {
+		if (source == null) return new DefaultChain(null, false);
 		Queue<Path> queue = new ArrayDeque<>();
-		Map<GenericModelType, Boolean> visited = new IdentityHashMap<>();
+		Map<GenericModelType, Integer> visited = new IdentityHashMap<>();
 		queue.add(new Path(source, new ArrayList<>()));
-		visited.put(source, Boolean.TRUE);
+		visited.put(source, 0);
+		List<DefaultStep> shortest = null;
+		boolean ambiguous = false;
 		while (!queue.isEmpty()) {
 			Path path = queue.remove();
-			for (ValueConversionBinding binding : registry.defaultConversions()) {
-				if (!binding.inputType().isAssignableFrom(path.type)) continue;
-				List<ValueConversionBinding> next = new ArrayList<>(path.chain);
-				next.add(binding);
-				if (target.isAssignableFrom(binding.outputType())) return next;
-				if (visited.put(binding.outputType(), Boolean.TRUE) == null)
-					queue.add(new Path(binding.outputType(), next));
+			if (shortest != null && path.chain.size() >= shortest.size()) continue;
+			for (DefaultStep step : defaultSteps(path.type)) {
+				List<DefaultStep> next = new ArrayList<>(path.chain);
+				next.add(step);
+				if (target.isAssignableFrom(step.outputType())) {
+					if (shortest == null || next.size() < shortest.size()) {
+						shortest = next;
+						ambiguous = false;
+					} else if (next.size() == shortest.size()) ambiguous = true;
+					continue;
+				}
+				Integer depth = visited.get(step.outputType());
+				if (depth == null || depth >= next.size()) {
+					visited.put(step.outputType(), next.size());
+					queue.add(new Path(step.outputType(), next));
+				}
 			}
 		}
-		return null;
+		return new DefaultChain(shortest, ambiguous);
 	}
+
+	private List<DefaultStep> defaultSteps(GenericModelType source) {
+		List<DefaultStep> result = new ArrayList<>();
+		for (ValueConversionBinding conversion : registry.defaultConversions())
+			if (conversion.inputType().isAssignableFrom(source))
+				result.add(new DefaultStep(conversion, null, conversion.outputType()));
+		for (MemberFunctionBinding member : registry.memberFunctions()) {
+			if (!member.definition().getDefaultConversion()) continue;
+			var variables = MemberFunctionTypes.bind(member.definition().getReceiverType(), source);
+			if (variables == null) continue;
+			GenericModelType output = MemberFunctionTypes.resolve(member.definition().getResultType(), variables);
+			if (output != null) result.add(new DefaultStep(null, member, output));
+		}
+		return result;
+	}
+
+	private record DefaultStep(ValueConversionBinding conversion, MemberFunctionBinding member, GenericModelType outputType) {}
+	private record DefaultChain(List<DefaultStep> steps, boolean ambiguous) {}
 
 	private static final class Path {
 		final GenericModelType type;
-		final List<ValueConversionBinding> chain;
-		Path(GenericModelType type, List<ValueConversionBinding> chain) { this.type = type; this.chain = chain; }
+		final List<DefaultStep> chain;
+		Path(GenericModelType type, List<DefaultStep> chain) { this.type = type; this.chain = chain; }
 	}
 }
