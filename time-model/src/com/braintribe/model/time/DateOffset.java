@@ -18,8 +18,10 @@ package com.braintribe.model.time;
 
 import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
+import com.braintribe.model.generic.annotation.meta.PositionalArguments;
 
 
+@PositionalArguments({"value", "offset"})
 public interface DateOffset extends CalendarOffset{
 
 	EntityType<DateOffset> T = EntityTypes.T(DateOffset.class);

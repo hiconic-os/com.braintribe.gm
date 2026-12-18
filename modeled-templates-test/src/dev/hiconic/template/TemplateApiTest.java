@@ -22,6 +22,10 @@ import com.braintribe.gm.model.reason.Reason;
 import com.braintribe.gm.model.reason.ReasonException;
 import com.braintribe.model.meta.GmMetaModel;
 import com.braintribe.model.resource.Resource;
+import com.braintribe.model.time.DateOffset;
+import com.braintribe.model.time.DateOffsetUnit;
+import com.braintribe.model.time.TimeSpan;
+import com.braintribe.model.time.TimeUnit;
 import com.braintribe.model.processing.meta.cmd.CmdResolverImpl;
 import com.braintribe.model.processing.meta.oracle.BasicModelOracle;
 
@@ -32,6 +36,7 @@ import dev.hiconic.template.api.TemplateSyntaxDialect;
 import dev.hiconic.template.api.TemplateDefaults;
 import dev.hiconic.template.api.ExpressionFormExpert;
 import dev.hiconic.template.impl.parser.StandardExpressionFormSemantics;
+import dev.hiconic.template.impl.TemplateTimeOperations;
 import dev.hiconic.template.model.core.ExpressionFormDefinition;
 import dev.hiconic.template.model.core.DirectiveFormDefinition;
 import dev.hiconic.template.model.core.instr.ForEach;
@@ -80,6 +85,63 @@ public class TemplateApiTest {
 				.withRoot(TemplateTestInput.T).parse("${formatDate(\"2026-07-10\"d, \"yyyy-MM-dd\")}");
 		assertTrue(parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify(), parsed.isSatisfied());
 		assertEquals("2026-07-10", parsed.get().evaluateToString(TemplateTestInput.T.create()));
+	}
+
+	@Test
+	public void exactDateArithmeticAndTimeSpanAddition() {
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TemplateTestInput.T);
+		var added = factory.parse("${formatDate(\"2026-03-29T00:30:00Z\"d + TimeSpan{value: 2, unit: ::hour} + TimeSpan{value: 30, unit: ::minute}, \"yyyy-MM-dd HH:mm\", zone: \"Europe/Berlin\")}");
+		assertTrue(added.isSatisfied() ? "" : added.whyUnsatisfied().stringify(), added.isSatisfied());
+		assertEquals("2026-03-29 05:00", added.get().evaluateToString(TemplateTestInput.T.create()));
+		var difference = factory.parse("${{ const diff = \"2026-03-29T03:00:00Z\"d - \"2026-03-29T00:30:00Z\"d; diff.value; }}");
+		assertTrue(difference.isSatisfied() ? "" : difference.whyUnsatisfied().stringify(), difference.isSatisfied());
+		assertEquals("9,000,000", difference.get().evaluateToString(TemplateTestInput.T.create()));
+	}
+
+	@Test
+	public void calendarDayDiffersFromTwentyFourHoursAcrossDst() {
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TemplateTestInput.T);
+		var exact = factory.parse("${formatDate(\"2026-03-29T00:30:00Z\"d.plus(TimeSpan{value: 1, unit: ::day}), \"yyyy-MM-dd HH:mm\", zone: \"Europe/Berlin\")}");
+		var calendar = factory.parse("${formatDate(\"2026-03-29T00:30:00Z\"d.plusCalendar(DateOffset{value: 1, offset: ::day}, \"Europe/Berlin\"), \"yyyy-MM-dd HH:mm\", zone: \"Europe/Berlin\")}");
+		assertTrue(exact.isSatisfied() ? "" : exact.whyUnsatisfied().stringify(), exact.isSatisfied());
+		assertTrue(calendar.isSatisfied() ? "" : calendar.whyUnsatisfied().stringify(), calendar.isSatisfied());
+		assertEquals("2026-03-30 02:30", exact.get().evaluateToString(TemplateTestInput.T.create()));
+		assertEquals("2026-03-30 01:30", calendar.get().evaluateToString(TemplateTestInput.T.create()));
+	}
+
+	@Test
+	public void positionalTimeSpanAndCalendarOffsetsStayTyped() {
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TemplateTestInput.T);
+		var sum = factory.parse("${{ const span = TimeSpan{2, ::hour} + TimeSpan{30, ::minute}; span.value; }}");
+		assertTrue(sum.isSatisfied() ? "" : sum.whyUnsatisfied().stringify(), sum.isSatisfied());
+		assertEquals("150", sum.get().evaluateToString(TemplateTestInput.T.create()));
+		var month = factory.parse("${formatDate(\"2026-01-31\"d.plusCalendar(DateOffset{1, ::month}, \"UTC\"), \"yyyy-MM-dd\", zone: \"UTC\")}");
+		assertTrue(month.isSatisfied() ? "" : month.whyUnsatisfied().stringify(), month.isSatisfied());
+		assertEquals("2026-02-28", month.get().evaluateToString(TemplateTestInput.T.create()));
+		var back = factory.parse("${formatDate(\"2024-02-29\"d.minusCalendar(DateOffset{1, ::year}, \"UTC\"), \"yyyy-MM-dd\", zone: \"UTC\")}");
+		assertTrue(back.isSatisfied() ? "" : back.whyUnsatisfied().stringify(), back.isSatisfied());
+		assertEquals("2023-02-28", back.get().evaluateToString(TemplateTestInput.T.create()));
+		var spanDifference = factory.parse("${{ const span = TimeSpan{2, ::hour} - TimeSpan{30, ::minute}; span.value; }}");
+		assertTrue(spanDifference.isSatisfied() ? "" : spanDifference.whyUnsatisfied().stringify(), spanDifference.isSatisfied());
+		assertEquals("90", spanDifference.get().evaluateToString(TemplateTestInput.T.create()));
+		var dateMinusSpan = factory.parse("${formatDate(\"2026-03-29T00:30:00Z\"d - TimeSpan{30, ::minute}, \"yyyy-MM-dd HH:mm\", zone: \"Europe/Berlin\")}");
+		assertTrue(dateMinusSpan.isSatisfied() ? "" : dateMinusSpan.whyUnsatisfied().stringify(), dateMinusSpan.isSatisfied());
+		assertEquals("2026-03-29 01:00", dateMinusSpan.get().evaluateToString(TemplateTestInput.T.create()));
+		var dateMinusMember = factory.parse("${formatDate(\"2026-03-29T00:30:00Z\"d.minus(TimeSpan{30, ::minute}), \"yyyy-MM-dd HH:mm\", zone: \"Europe/Berlin\")}");
+		assertTrue(dateMinusMember.isSatisfied() ? "" : dateMinusMember.whyUnsatisfied().stringify(), dateMinusMember.isSatisfied());
+		assertEquals("2026-03-29 01:00", dateMinusMember.get().evaluateToString(TemplateTestInput.T.create()));
+		var dateDifferenceMember = factory.parse("${{ const span = \"2026-03-29T03:00:00Z\"d.difference(\"2026-03-29T00:30:00Z\"d); span.value; }}");
+		assertTrue(dateDifferenceMember.isSatisfied() ? "" : dateDifferenceMember.whyUnsatisfied().stringify(), dateDifferenceMember.isSatisfied());
+		assertEquals("9,000,000", dateDifferenceMember.get().evaluateToString(TemplateTestInput.T.create()));
+	}
+
+	@Test
+	public void temporalErrorsStayReasoned() {
+		assertTrue(TemplateTimeOperations.shift(new Date(0), TimeSpan.create(1, TimeUnit.microSecond), false).isUnsatisfied());
+		DateOffset day = DateOffset.T.create();
+		day.setValue(1);
+		day.setOffset(DateOffsetUnit.day);
+		assertTrue(TemplateTimeOperations.calendarShift(new Date(0), day, "invalid/zone", false).isUnsatisfied());
 	}
 	@Test
 	public void modeledMemberFunctionsBindReceiverAndCollectionTypeVariables() {

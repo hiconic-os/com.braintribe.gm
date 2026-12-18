@@ -23,12 +23,14 @@ import java.util.stream.Stream;
 
 import com.braintribe.model.generic.GenericEntity;
 import com.braintribe.model.generic.annotation.GwtIncompatible;
+import com.braintribe.model.generic.annotation.meta.PositionalArguments;
 import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 
 /**
  * Represents a time period - an amount of time.
  */
+@PositionalArguments({"value", "unit"})
 public interface TimeSpan extends GenericEntity, Comparable<TimeSpan> {
 
 	EntityType<TimeSpan> T = EntityTypes.T(TimeSpan.class);

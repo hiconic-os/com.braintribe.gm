@@ -451,6 +451,34 @@ Eingabeformat wird am Literal angegeben, etwa `"11.07.2026"d("dd.MM.yyyy")`.
 Der Wert ist jeweils ein modelliertes `Date` und kann deshalb direkt als
 Funktionsargument dienen: `formatDate("2026-07-11"d, "yyyy-MM-dd")`.
 
+Exakte Datumsarithmetik verwendet `TimeSpan` aus dem `time-model`. Ein `day` ist
+hier stets 24 Stunden. `Date - Date` ergibt einen `TimeSpan` in Millisekunden;
+`Date +/- TimeSpan` ergibt wieder ein `Date`. Zwei `TimeSpan`-Werte lassen sich
+addieren oder subtrahieren; das Ergebnis verwendet die feinere der beiden Einheiten.
+Beide Modelltypen lassen sich mit benannten oder positionalen Properties schreiben.
+Enum-Konstanten verwenden die übliche `::`-Syntax:
+
+```text
+${formatDate("2026-03-29T00:30:00Z"d + TimeSpan{2, ::hour} + TimeSpan{30, ::minute}, "yyyy-MM-dd HH:mm", zone: "Europe/Berlin")}
+${{ const elapsed = input.endDate - input.startDate; elapsed.value; }}
+```
+
+Kalendarische Änderungen verwenden `DateOffset` und **immer eine explizite Zone**.
+`DateOffset{1, ::day}` bedeutet den nächsten lokalen Kalendertag, auch wenn dieser
+wegen einer Zeitumstellung 23 oder 25 Stunden entfernt liegt. `::month` und
+`::year` folgen den üblichen Kalenderregeln für Monatsenden und Schalttage.
+Eine Woche lässt sich als `DateOffset{7, ::day}` ausdrücken:
+
+```text
+${formatDate(input.deadline.plusCalendar(DateOffset{1, ::month}, "Europe/Berlin"), "yyyy-MM-dd", zone: "Europe/Berlin")}
+${input.deadline.minusCalendar(DateOffset{7, ::day}, "Europe/Berlin")}
+```
+
+`plus(span)`, `minus(span)` und `difference(date)` sind die benannten Member für
+die exakten Operationen. Arbeitstage sind hier bewusst nicht als Kalendertage
+definiert: Dafür braucht die Anwendung zusätzlich einen Feiertagskalender mit
+Land/Region und Gültigkeitsstand.
+
 Binäre Ressourcen können in HTML-Attributen über die modellierte Memberfunktion
 `dataUrl()` eingebettet werden, etwa `<img src="${input.logo.dataUrl()}">`.
 Die Ressource benötigt einen MIME-Typ; die Ausgabe ist auf 16 MiB begrenzt.
@@ -1501,6 +1529,7 @@ Die Standardregistratur ist bewusst klein:
 | --- | --- | --- |
 | `string` | `length()`, `contains(text)` | — |
 | Zahl | `abs()` | — |
+| `date` | `plus(span)`, `minus(span)`, `difference(date)`, `plusCalendar(offset, zone)`, `minusCalendar(offset, zone)` | `+` und `-` für exakte Operationen |
 | `list<T>` | `size()`, `get(index)`, `contains(value)`, `add(value)`, `insert(index, value)`, `set(index, value)`, `remove(value)`, `removeAt(index)` | `[]`, `[]=` |
 | `set<T>` | `size()`, `contains(value)`, `add(value)`, `remove(value)` | — |
 | `map<K,V>` | `size()`, `get(key)`, `containsKey(key)`, `containsValue(value)`, `put(key, value)`, `remove(key)` | `[]`, `[]=` |

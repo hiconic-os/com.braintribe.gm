@@ -8,6 +8,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Date;
 
 import com.braintribe.gm.model.reason.Maybe;
 import com.braintribe.gm.model.reason.essential.InvalidArgument;
@@ -17,6 +18,8 @@ import com.braintribe.model.generic.reflection.Property;
 import com.braintribe.model.generic.reflection.SimpleTypes;
 import com.braintribe.model.generic.value.ValueDescriptor;
 import com.braintribe.model.resource.Resource;
+import com.braintribe.model.time.DateOffset;
+import com.braintribe.model.time.TimeSpan;
 
 import dev.hiconic.template.api.MemberFunctionExpert;
 import dev.hiconic.template.api.MemberFunctionTypes;
@@ -49,11 +52,36 @@ public final class StandardMemberFunctions {
     private static final MemberTypePattern STRING = MemberFunctionTypes.exact(SimpleTypes.TYPE_STRING.getTypeSignature());
     private static final MemberTypePattern INTEGER = MemberFunctionTypes.exact(SimpleTypes.TYPE_INTEGER.getTypeSignature());
     private static final MemberTypePattern BOOLEAN = MemberFunctionTypes.exact(SimpleTypes.TYPE_BOOLEAN.getTypeSignature());
+    private static final MemberTypePattern DATE = MemberFunctionTypes.exact(SimpleTypes.TYPE_DATE.getTypeSignature());
+    private static final MemberTypePattern SPAN = MemberFunctionTypes.exact(TimeSpan.T.getTypeSignature());
+    private static final MemberTypePattern OFFSET = MemberFunctionTypes.exact(DateOffset.T.getTypeSignature());
     private static final MemberTypePattern T = MemberFunctionTypes.variable("T");
     private static final MemberTypePattern K = MemberFunctionTypes.variable("K");
     private static final MemberTypePattern V = MemberFunctionTypes.variable("V");
 
     public static void register(TemplateExpertRegistry registry) {
+        register(registry, DatePlusSpan.T, "date.plus", "plus", DATE, DATE, null, false,
+                "Move a date by an exact TimeSpan.",
+                (c, call) -> asObject(TemplateTimeOperations.shift((Date) value(c, call, "receiver"),
+                        (TimeSpan) value(c, call, "span"), false)), parameter("span", SPAN));
+        register(registry, DateMinusSpan.T, "date.minus", "minus", DATE, DATE, null, false,
+                "Move a date backwards by an exact TimeSpan.",
+                (c, call) -> asObject(TemplateTimeOperations.shift((Date) value(c, call, "receiver"),
+                        (TimeSpan) value(c, call, "span"), true)), parameter("span", SPAN));
+        register(registry, DateDifference.T, "date.difference", "difference", DATE, SPAN, null, false,
+                "Exact time elapsed between two dates.",
+                (c, call) -> asObject(TemplateTimeOperations.difference((Date) value(c, call, "receiver"),
+                        (Date) value(c, call, "other"))), parameter("other", DATE));
+        register(registry, DatePlusCalendar.T, "date.plusCalendar", "plusCalendar", DATE, DATE, null, false,
+                "Move a date by calendar units in an explicit time zone.",
+                (c, call) -> asObject(TemplateTimeOperations.calendarShift((Date) value(c, call, "receiver"),
+                        (DateOffset) value(c, call, "offset"), (String) value(c, call, "zone"), false)),
+                parameter("offset", OFFSET), parameter("zone", STRING));
+        register(registry, DateMinusCalendar.T, "date.minusCalendar", "minusCalendar", DATE, DATE, null, false,
+                "Move a date backwards by calendar units in an explicit time zone.",
+                (c, call) -> asObject(TemplateTimeOperations.calendarShift((Date) value(c, call, "receiver"),
+                        (DateOffset) value(c, call, "offset"), (String) value(c, call, "zone"), true)),
+                parameter("offset", OFFSET), parameter("zone", STRING));
         register(registry, StringLength.T, "string.length", "length", STRING, INTEGER, null, false,
                 "Number of characters in the string.", (c, call) -> Maybe.complete(((String) value(c, call, "receiver")).length()));
         register(registry, StringContains.T, "string.contains", "contains", STRING, BOOLEAN, null, false,
@@ -168,6 +196,7 @@ public final class StandardMemberFunctions {
     }
     @SuppressWarnings("unchecked") private static <T> T cast(Object value) { return (T) value; }
     private static <T> Maybe<T> invalid(String message) { return Maybe.empty(InvalidArgument.create(message)); }
+    @SuppressWarnings("unchecked") private static Maybe<Object> asObject(Maybe<?> result) { return (Maybe<Object>) result; }
     private static MemberFunctionParameter parameter(String name, MemberTypePattern type) {
         MemberFunctionParameter p = MemberFunctionParameter.T.create(); p.setName(name); p.setPropertyName(name); p.setType(type); return p;
     }

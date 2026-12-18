@@ -1,17 +1,21 @@
 package dev.hiconic.template.impl.vd;
 
+import java.util.Date;
+
 import com.braintribe.gm.model.reason.Maybe;
 import com.braintribe.gm.model.reason.Reason;
 import com.braintribe.gm.model.reason.essential.InvalidArgument;
 import com.braintribe.model.generic.reflection.GenericModelType;
 import com.braintribe.model.generic.reflection.SimpleTypes;
 import com.braintribe.model.generic.reflection.TypeCode;
+import com.braintribe.model.time.TimeSpan;
 
 import dev.hiconic.template.api.TemplateEvaluationContext;
 import dev.hiconic.template.api.ValidationContext;
 import dev.hiconic.template.api.VdEvaluator;
 import dev.hiconic.template.model.core.vd.Add;
 import dev.hiconic.template.model.core.vd.ArithmeticOperation;
+import dev.hiconic.template.impl.TemplateTimeOperations;
 
 /** Addition is numeric unless one scalar operand is a string. */
 public class AddEvaluator implements VdEvaluator<Add, Object> {
@@ -21,6 +25,10 @@ public class AddEvaluator implements VdEvaluator<Add, Object> {
 		Object right = add.getRight();
 		if (left instanceof String || right instanceof String)
 			return Maybe.complete(String.valueOf(left) + String.valueOf(right));
+		if (left instanceof Date date && right instanceof TimeSpan span)
+			return cast(TemplateTimeOperations.shift(date, span, false));
+		if (left instanceof TimeSpan first && right instanceof TimeSpan second)
+			return cast(TemplateTimeOperations.combine(first, second, false));
 		return Maybe.complete(NumericOperations.add(left, right));
 	}
 
@@ -37,12 +45,23 @@ public class AddEvaluator implements VdEvaluator<Add, Object> {
 			add.setTypeSignature(SimpleTypes.TYPE_STRING.getTypeSignature());
 			return null;
 		}
+		if (left == SimpleTypes.TYPE_DATE && right == TimeSpan.T) {
+			add.setTypeSignature(SimpleTypes.TYPE_DATE.getTypeSignature());
+			return null;
+		}
+		if (left == TimeSpan.T && right == TimeSpan.T) {
+			add.setTypeSignature(TimeSpan.T.getTypeSignature());
+			return null;
+		}
 		if (!VdValidation.isNumeric(left) || !VdValidation.isNumeric(right))
 			return InvalidArgument.create("Add requires two numbers or a string and a scalar, but got "
 					+ left.getTypeSignature() + " and " + right.getTypeSignature());
 		add.setTypeSignature(AbstractArithmeticEvaluator.numericResultType(left, right).getTypeSignature());
 		return null;
 	}
+
+	@SuppressWarnings("unchecked")
+	private static Maybe<Object> cast(Maybe<?> result) { return (Maybe<Object>) result; }
 
 	private static boolean scalar(GenericModelType type) {
 		return switch (type.getTypeCode()) {
