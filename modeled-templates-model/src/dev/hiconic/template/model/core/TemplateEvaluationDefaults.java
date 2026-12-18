@@ -11,6 +11,9 @@ public interface TemplateEvaluationDefaults extends GenericEntity {
 	PropertyLiteral locale = PropertyLiteral.of(T, "locale");
 	PropertyLiteral zoneId = PropertyLiteral.of(T, "zoneId");
 	PropertyLiteral datePattern = PropertyLiteral.of(T, "datePattern");
+	PropertyLiteral temporalDatePattern = PropertyLiteral.of(T, "temporalDatePattern");
+	PropertyLiteral temporalTimePattern = PropertyLiteral.of(T, "temporalTimePattern");
+	PropertyLiteral temporalDateTimePattern = PropertyLiteral.of(T, "temporalDateTimePattern");
 	PropertyLiteral numberPattern = PropertyLiteral.of(T, "numberPattern");
 
 	String getLocale();
@@ -21,6 +24,12 @@ public interface TemplateEvaluationDefaults extends GenericEntity {
 
 	String getDatePattern();
 	void setDatePattern(String datePattern);
+	String getTemporalDatePattern();
+	void setTemporalDatePattern(String pattern);
+	String getTemporalTimePattern();
+	void setTemporalTimePattern(String pattern);
+	String getTemporalDateTimePattern();
+	void setTemporalDateTimePattern(String pattern);
 
 	String getNumberPattern();
 	void setNumberPattern(String numberPattern);

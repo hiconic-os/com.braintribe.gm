@@ -29,6 +29,9 @@ public final class TemplateDefaults {
 				.locale(locale(defaults))
 				.zone(zone(defaults))
 				.datePattern(datePattern(defaults))
+				.temporalDatePattern(defaults.getTemporalDatePattern())
+				.temporalTimePattern(defaults.getTemporalTimePattern())
+				.temporalDateTimePattern(defaults.getTemporalDateTimePattern())
 				.numberPattern(defaults.getNumberPattern());
 	}
 
@@ -71,6 +74,9 @@ public final class TemplateDefaults {
 		private Locale locale = Locale.getDefault();
 		private ZoneId zone = ZoneId.systemDefault();
 		private String datePattern = DEFAULT_DATE_PATTERN;
+		private String temporalDatePattern;
+		private String temporalTimePattern;
+		private String temporalDateTimePattern;
 		private String numberPattern;
 
 		public Builder locale(Locale locale) {
@@ -87,6 +93,18 @@ public final class TemplateDefaults {
 			this.datePattern = Objects.requireNonNull(datePattern, "datePattern");
 			return this;
 		}
+		public Builder temporalDatePattern(String pattern) {
+			this.temporalDatePattern = pattern;
+			return this;
+		}
+		public Builder temporalTimePattern(String pattern) {
+			this.temporalTimePattern = pattern;
+			return this;
+		}
+		public Builder temporalDateTimePattern(String pattern) {
+			this.temporalDateTimePattern = pattern;
+			return this;
+		}
 
 		public Builder numberPattern(String numberPattern) {
 			this.numberPattern = numberPattern;
@@ -98,6 +116,9 @@ public final class TemplateDefaults {
 			defaults.setLocale(locale.toLanguageTag());
 			defaults.setZoneId(zone.getId());
 			defaults.setDatePattern(datePattern);
+			defaults.setTemporalDatePattern(temporalDatePattern);
+			defaults.setTemporalTimePattern(temporalTimePattern);
+			defaults.setTemporalDateTimePattern(temporalDateTimePattern);
 			defaults.setNumberPattern(numberPattern);
 			return defaults;
 		}

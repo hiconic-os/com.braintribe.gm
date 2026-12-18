@@ -1180,6 +1180,19 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 			Maybe<ModernCall> call = withinRange(range, () -> parseModernCall(stage.text()));
 			if (call == null) return Maybe.empty(ParseError.create("Pipeline stage must be a function call: " + stage.text()));
 			if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
+			ParsedValueExpression receiver = current.get();
+			List<MemberFunctionBinding> members = registry.memberFunctions().stream()
+					.filter(binding -> binding.definition().getName().equals(call.get().name()))
+					.filter(binding -> MemberFunctionTypes.bind(binding.definition().getReceiverType(), receiver.type()) != null)
+					.toList();
+			if (members.size() > 1)
+				return Maybe.empty(ParseError.create("Ambiguous pipeline member '" + call.get().name() + "' for "
+						+ receiver.type().getTypeSignature()));
+			if (members.size() == 1) {
+				current = withinRange(range, () -> normalizeMember(members.getFirst(), receiver, call.get().arguments()));
+				if (current.isUnsatisfied()) return current;
+				continue;
+			}
 			Maybe<EntityType<? extends ValueDescriptor>> type = resolveValueDescriptorType(call.get().name());
 			if (type.isUnsatisfied()) return Maybe.empty(type.whyUnsatisfied());
 			Maybe<? extends ValueDescriptor> normalized = reflectedEntityNormalizer.normalize(type.get(), current.get(), call.get().arguments());
@@ -1634,6 +1647,12 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 					return Maybe.empty(ParseError.create("Unknown property '" + segment + "' on "
 							+ entityType.getTypeSignature()));
 				PropertyReference reference = PropertyReference.T.create();
+				com.braintribe.model.processing.meta.cmd.builders.PropertyMdResolver propertyMetadata =
+						inputCmdResolver == null || inputCmdResolver.getModelOracle().findEntityTypeOracle(entityType.getTypeSignature()) == null
+								? null : inputCmdResolver.getMetaData().lenient(true).entityType(entityType).property(reflected);
+				GenericModelType effectiveType = dev.hiconic.template.impl.TemplateTemporalProjection.isTemporal(entityType)
+						? reflected.getType()
+						: dev.hiconic.template.impl.TemplateTemporalProjection.effectiveType(reflected.getType(), propertyMetadata);
 				reference.setSymbol(symbols.intern(segment));
 				reference.setDeclaringType(DefinitionTools.type(currentType.getTypeSignature()));
 				reference.setType(DefinitionTools.type(reflected.getType().getTypeSignature()));
@@ -1642,10 +1661,10 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 				access.setProperty(reference);
 				access.setOptional(optional);
 				access.setSource(segment);
-				access.setResultType(reference.getType());
+				access.setResultType(DefinitionTools.type(effectiveType.getTypeSignature()));
 				access.setSourceRange(SourceRanges.subRange(activeRange, source, segmentStart, cursor));
 				accesses.add(access);
-				currentType = reflected.getType();
+				currentType = effectiveType;
 				continue;
 			}
 

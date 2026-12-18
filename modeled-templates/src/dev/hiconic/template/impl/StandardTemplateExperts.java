@@ -245,11 +245,23 @@ public final class StandardTemplateExperts {
 		registry.registerConversion(UrlEsc.T, SimpleTypes.TYPE_STRING, UrlComponentOutput.T, new UrlComponentEscaper());
 		registry.registerConversion(NoEsc.T, SimpleTypes.TYPE_STRING, RawOutput.T, new NoEscapeConversion());
 		registry.registerConversion(FormatDate.T, SimpleTypes.TYPE_DATE, SimpleTypes.TYPE_STRING, new FormatDateConversion());
+		for (var temporalType : java.util.List.of(dev.hiconic.temporal.model.Date.T,
+				dev.hiconic.temporal.model.LocalDate.T, dev.hiconic.temporal.model.Time.T,
+				dev.hiconic.temporal.model.LocalTime.T, dev.hiconic.temporal.model.DateTime.T,
+				dev.hiconic.temporal.model.LocalDateTime.T))
+			registry.registerConversion(FormatDate.T, temporalType, SimpleTypes.TYPE_STRING,
+					new dev.hiconic.template.impl.transform.FormatTemporalConversion());
 		registerNumberConversions(registry, false);
 	}
 
 	private static void registerDateDefaults(TemplateExpertRegistry registry) {
 		registry.registerDefaultConversion(FormatDate.T, SimpleTypes.TYPE_DATE, SimpleTypes.TYPE_STRING, new FormatDateConversion());
+		for (var temporalType : java.util.List.of(dev.hiconic.temporal.model.Date.T,
+				dev.hiconic.temporal.model.LocalDate.T, dev.hiconic.temporal.model.Time.T,
+				dev.hiconic.temporal.model.LocalTime.T, dev.hiconic.temporal.model.DateTime.T,
+				dev.hiconic.temporal.model.LocalDateTime.T))
+			registry.registerDefaultConversion(FormatDate.T, temporalType, SimpleTypes.TYPE_STRING,
+					new dev.hiconic.template.impl.transform.FormatTemporalConversion());
 		registerNumberConversions(registry, true);
 	}
 

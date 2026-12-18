@@ -16,6 +16,8 @@ import dev.hiconic.template.api.VdEvaluator;
 import dev.hiconic.template.model.core.vd.Add;
 import dev.hiconic.template.model.core.vd.ArithmeticOperation;
 import dev.hiconic.template.impl.TemplateTimeOperations;
+import dev.hiconic.template.impl.TemplateTemporalProjection;
+import dev.hiconic.temporal.model.TemporalValue;
 
 /** Addition is numeric unless one scalar operand is a string. */
 public class AddEvaluator implements VdEvaluator<Add, Object> {
@@ -27,6 +29,8 @@ public class AddEvaluator implements VdEvaluator<Add, Object> {
 			return Maybe.complete(String.valueOf(left) + String.valueOf(right));
 		if (left instanceof Date date && right instanceof TimeSpan span)
 			return cast(TemplateTimeOperations.shift(date, span, false));
+		if (left instanceof TemporalValue temporal && right instanceof TimeSpan span)
+			return cast(TemplateTemporalProjection.shift(temporal, span, false));
 		if (left instanceof TimeSpan first && right instanceof TimeSpan second)
 			return cast(TemplateTimeOperations.combine(first, second, false));
 		return Maybe.complete(NumericOperations.add(left, right));
@@ -47,6 +51,10 @@ public class AddEvaluator implements VdEvaluator<Add, Object> {
 		}
 		if (left == SimpleTypes.TYPE_DATE && right == TimeSpan.T) {
 			add.setTypeSignature(SimpleTypes.TYPE_DATE.getTypeSignature());
+			return null;
+		}
+		if (TemplateTemporalProjection.isTemporal(left) && right == TimeSpan.T) {
+			add.setTypeSignature(left.getTypeSignature());
 			return null;
 		}
 		if (left == TimeSpan.T && right == TimeSpan.T) {

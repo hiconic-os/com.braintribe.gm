@@ -200,7 +200,9 @@ public class RuntimeTemplateEvaluationContext extends AbstractScopedTemplateEval
 							"Unknown property '" + segment + "' in path '" + fullPath + "'", range(path, step)));
 					access.getProperty().setResolvedProperty(property);
 				}
-				current = property.get(entity);
+				current = TemplateTemporalProjection.read(property.get(entity),
+						com.braintribe.model.generic.GMF.getTypeReflection().getType(access.getResultType().getTypeSignature()),
+						resolvedDefaults().zone());
 			} else if (step instanceof ListIndexAccess access) {
 				Object indexValue = evaluateAccessValue(access, ListIndexAccess.T.findProperty("index"));
 				if (!(current instanceof List<?> list) || !(indexValue instanceof Integer index))

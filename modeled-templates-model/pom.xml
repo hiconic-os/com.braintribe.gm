@@ -11,6 +11,7 @@
         <archetype>model</archetype>
     </properties>
     <dependencies>
+        <dependency><groupId>com.braintribe.gm</groupId><artifactId>temporal-model</artifactId><version>${V.com.braintribe.gm}</version><?tag asset ?></dependency>
         <dependency>
             <groupId>com.braintribe.gm</groupId>
             <artifactId>time-model</artifactId>

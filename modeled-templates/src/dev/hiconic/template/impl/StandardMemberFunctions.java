@@ -60,6 +60,41 @@ public final class StandardMemberFunctions {
     private static final MemberTypePattern V = MemberFunctionTypes.variable("V");
 
     public static void register(TemplateExpertRegistry registry) {
+        for (var temporalType : java.util.List.of(dev.hiconic.temporal.model.Date.T,
+                dev.hiconic.temporal.model.LocalDate.T, dev.hiconic.temporal.model.Time.T,
+                dev.hiconic.temporal.model.LocalTime.T, dev.hiconic.temporal.model.DateTime.T,
+                dev.hiconic.temporal.model.LocalDateTime.T)) {
+            MemberTypePattern exactTemporal = MemberFunctionTypes.exact(temporalType.getTypeSignature());
+            String id = temporalType.getShortName();
+            register(registry, TemporalPlusSpan.T, "temporal." + id + ".plus", "plus", exactTemporal, exactTemporal,
+                    null, false, "Move the temporal value by an exact TimeSpan.",
+                    (c, call) -> asObject(TemplateTemporalProjection.shift(
+                            (dev.hiconic.temporal.model.TemporalValue) value(c, call, "receiver"),
+                            (TimeSpan) value(c, call, "span"), false)), parameter("span", SPAN));
+            register(registry, TemporalMinusSpan.T, "temporal." + id + ".minus", "minus", exactTemporal, exactTemporal,
+                    null, false, "Move the temporal value backwards by an exact TimeSpan.",
+                    (c, call) -> asObject(TemplateTemporalProjection.shift(
+                            (dev.hiconic.temporal.model.TemporalValue) value(c, call, "receiver"),
+                            (TimeSpan) value(c, call, "span"), true)), parameter("span", SPAN));
+            register(registry, TemporalFormat.T, "temporal." + id + ".format", "format", exactTemporal, STRING, null, false,
+                    "Format a temporal value with an explicit pattern; its type determines date, time and zone semantics.",
+                    (context, call) -> asObject(new dev.hiconic.template.impl.transform.FormatTemporalConversion().convert(
+                            context, (dev.hiconic.temporal.model.TemporalValue) value(context, call, "receiver"),
+                            formatParams((String) value(context, call, "pattern")))), parameter("pattern", STRING));
+            if (temporalType == dev.hiconic.temporal.model.Date.T || temporalType == dev.hiconic.temporal.model.LocalDate.T
+                    || temporalType == dev.hiconic.temporal.model.DateTime.T || temporalType == dev.hiconic.temporal.model.LocalDateTime.T) {
+                register(registry, TemporalPlusCalendar.T, "temporal." + id + ".plusCalendar", "plusCalendar",
+                        exactTemporal, exactTemporal, null, false, "Move by calendar units in the value's zone.",
+                        (c, call) -> asObject(TemplateTemporalProjection.calendarShift(
+                                (dev.hiconic.temporal.model.TemporalValue) value(c, call, "receiver"),
+                                (DateOffset) value(c, call, "offset"), false)), parameter("offset", OFFSET));
+                register(registry, TemporalMinusCalendar.T, "temporal." + id + ".minusCalendar", "minusCalendar",
+                        exactTemporal, exactTemporal, null, false, "Move backwards by calendar units in the value's zone.",
+                        (c, call) -> asObject(TemplateTemporalProjection.calendarShift(
+                                (dev.hiconic.temporal.model.TemporalValue) value(c, call, "receiver"),
+                                (DateOffset) value(c, call, "offset"), true)), parameter("offset", OFFSET));
+            }
+        }
         register(registry, DatePlusSpan.T, "date.plus", "plus", DATE, DATE, null, false,
                 "Move a date by an exact TimeSpan.",
                 (c, call) -> asObject(TemplateTimeOperations.shift((Date) value(c, call, "receiver"),
@@ -175,6 +210,12 @@ public final class StandardMemberFunctions {
         Property property = call.entityType().findProperty(name);
         ValueDescriptor descriptor = property.getVdDirect(call);
         return TemplateValues.evaluate(context, descriptor == null ? property.getDirect(call) : descriptor);
+    }
+
+    private static dev.hiconic.template.model.core.output.FormatDate formatParams(String pattern) {
+        var params = dev.hiconic.template.model.core.output.FormatDate.T.create();
+        params.setPattern(pattern);
+        return params;
     }
     private static Maybe<Object> dataUrl(Resource resource) {
         if (resource == null)

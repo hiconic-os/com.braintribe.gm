@@ -13,6 +13,8 @@ import dev.hiconic.template.api.TemplateEvaluationContext;
 import dev.hiconic.template.api.ValidationContext;
 import dev.hiconic.template.api.VdEvaluator;
 import dev.hiconic.template.impl.TemplateTimeOperations;
+import dev.hiconic.template.impl.TemplateTemporalProjection;
+import dev.hiconic.temporal.model.TemporalValue;
 import dev.hiconic.template.model.core.vd.ArithmeticOperation;
 import dev.hiconic.template.model.core.vd.Subtract;
 
@@ -24,6 +26,11 @@ public class SubtractEvaluator implements VdEvaluator<Subtract, Object> {
 			return cast(TemplateTimeOperations.difference(date, other));
 		if (left instanceof Date date && right instanceof TimeSpan span)
 			return cast(TemplateTimeOperations.shift(date, span, true));
+		if (left instanceof TemporalValue temporal && right instanceof TimeSpan span)
+			return cast(TemplateTemporalProjection.shift(temporal, span, true));
+		if (left instanceof TemporalValue temporal && right instanceof TemporalValue other
+				&& temporal.entityType() == other.entityType())
+			return cast(TemplateTimeOperations.difference(temporal.getValue(), other.getValue()));
 		if (left instanceof TimeSpan first && right instanceof TimeSpan second)
 			return cast(TemplateTimeOperations.combine(first, second, true));
 		return Maybe.complete(NumericOperations.subtract(left, right));
@@ -37,6 +44,10 @@ public class SubtractEvaluator implements VdEvaluator<Subtract, Object> {
 			subtract.setTypeSignature(TimeSpan.T.getTypeSignature());
 		else if (left == SimpleTypes.TYPE_DATE && right == TimeSpan.T)
 			subtract.setTypeSignature(SimpleTypes.TYPE_DATE.getTypeSignature());
+		else if (TemplateTemporalProjection.isTemporal(left) && right == TimeSpan.T)
+			subtract.setTypeSignature(left.getTypeSignature());
+		else if (TemplateTemporalProjection.isTemporal(left) && left == right)
+			subtract.setTypeSignature(TimeSpan.T.getTypeSignature());
 		else if (left == TimeSpan.T && right == TimeSpan.T)
 			subtract.setTypeSignature(TimeSpan.T.getTypeSignature());
 		else if (VdValidation.isNumeric(left) && VdValidation.isNumeric(right))

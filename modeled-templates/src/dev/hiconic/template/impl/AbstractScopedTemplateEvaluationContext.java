@@ -176,8 +176,14 @@ public abstract class AbstractScopedTemplateEvaluationContext implements Templat
 								"Unknown property '" + segment + "' in path '" + fullPath + "'", range(path, access)));
 					propertyAccess.getProperty().setResolvedProperty(property);
 				}
-				if (last) { property.set(entity, value); return; }
-				current = property.get(entity);
+				if (last) {
+					property.set(entity, TemplateTemporalProjection.write(value,
+							com.braintribe.model.generic.GMF.getTypeReflection().getType(access.getResultType().getTypeSignature())));
+					return;
+				}
+				current = TemplateTemporalProjection.read(property.get(entity),
+						com.braintribe.model.generic.GMF.getTypeReflection().getType(access.getResultType().getTypeSignature()),
+						resolvedDefaults().zone());
 			} else if (access instanceof ListIndexAccess indexAccess) {
 				Object indexValue = evaluateAccessValue(indexAccess, ListIndexAccess.T.findProperty("index"));
 				if (!(current instanceof List<?> list) || !(indexValue instanceof Integer index))

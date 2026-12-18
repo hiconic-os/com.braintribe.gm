@@ -51,8 +51,67 @@ import dev.hiconic.template.test.model.TestPerson;
 import dev.hiconic.template.test.model.TestPersonMemberName;
 import dev.hiconic.template.test.model.TestPersonMemberRead;
 import dev.hiconic.template.test.model.TemplateTestInput;
+import dev.hiconic.template.test.model.TemporalTestInput;
 
 public class TemplateApiTest {
+	@Test
+	public void temporalPropertiesHaveVisibleTypesAndStableFormattingThroughCalculationsAndPipes() {
+		var resolver = CmdResolverImpl.create(new BasicModelOracle(TemporalTestInput.T.getModel().getMetaModel())).done();
+		var property = TemporalTestInput.T.findProperty("birthday");
+		assertNotNull(resolver.getModelOracle().findEntityTypeOracle(TemporalTestInput.T.getTypeSignature()));
+		assertFalse(dev.hiconic.template.impl.TemplateTemporalProjection.isTemporal(TemporalTestInput.T));
+		var metadata = resolver.getMetaData().lenient(true).entityType(TemporalTestInput.T).property(property);
+		assertEquals(dev.hiconic.temporal.model.LocalDate.T,
+				dev.hiconic.template.impl.TemplateTemporalProjection.effectiveType(property.getType(), metadata));
+		var registry = new dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry();
+		dev.hiconic.template.impl.StandardTemplateExperts.register(registry);
+		var expressionResolver = new dev.hiconic.template.impl.parser.StandardTemplateApiResolver(registry, TemporalTestInput.T, "input", resolver);
+		var pathResult = expressionResolver.resolveValue("input.birthday", null).get();
+		assertTrue(pathResult.value().getClass().getName(), pathResult.value() instanceof dev.hiconic.template.model.core.vd.TemplatePropertyPath);
+		assertEquals(dev.hiconic.temporal.model.LocalDate.T, pathResult.type());
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.defaults(TemplateDefaults.builder().locale(Locale.GERMANY).zone(ZoneId.of("Europe/Berlin")).build())
+				.cmdResolver(resolver)
+				.withRoot(TemporalTestInput.T);
+		TemporalTestInput input = TemporalTestInput.T.create();
+		input.setBirthday(Date.from(Instant.parse("1982-04-17T00:00:00Z")));
+		input.setMeeting(Date.from(Instant.parse("2026-07-10T12:00:00Z")));
+		for (String source : java.util.List.of("${input.birthday}",
+				"${input.birthday.minus(TimeSpan{5, ::day})}",
+				"${input.birthday - TimeSpan{5, ::day}}",
+				"${input.birthday | minus(TimeSpan{5, ::day})}")) {
+			var parsed = factory.parse(source);
+			assertTrue(source + ": " + (parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify()), parsed.isSatisfied());
+			if (source.contains("minus")) {
+				var root = parsed.get().rootNode();
+				var output = (dev.hiconic.template.model.core.OutputNode) (root instanceof SequenceNode sequence ? sequence.getNodes().getFirst() : root);
+				var html = (dev.hiconic.template.model.core.vd.UnaryOperation) dev.hiconic.template.model.core.OutputNode.output.property().getVdDirect(output);
+				var format = (dev.hiconic.template.model.core.vd.UnaryOperation) html.entityType().findProperty("operand").getVdDirect(html);
+				assertEquals(source, dev.hiconic.temporal.model.LocalDate.T.getTypeSignature(), format.getInputType().getTypeSignature());
+			}
+			assertEquals(source, source.equals("${input.birthday}") ? "17.04.1982" : "12.04.1982",
+					parsed.get().evaluateToString(input));
+		}
+		var custom = factory.parse("${input.birthday | minus(TimeSpan{5, ::day}) | format(\"yyyy/MM/dd\")}");
+		assertTrue(custom.isSatisfied() ? "" : custom.whyUnsatisfied().stringify(), custom.isSatisfied());
+		assertEquals("1982/04/12", custom.get().evaluateToString(input));
+		var html = TemplateFactories.html().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.defaults(TemplateDefaults.builder().locale(Locale.GERMANY).zone(ZoneId.of("Europe/Berlin")).build())
+				.cmdResolver(resolver).withRoot(TemporalTestInput.T);
+		var automatic = html.parse("<p>${input.birthday}</p>");
+		assertTrue(automatic.isSatisfied() ? "" : automatic.whyUnsatisfied().stringify(), automatic.isSatisfied());
+		assertEquals("<p>17.04.1982</p>", automatic.get().evaluateToString(input));
+		var formatted = html.parse("<p>${input.birthday.format(\"yyyy&MM\")}</p>");
+		assertTrue(formatted.isSatisfied() ? "" : formatted.whyUnsatisfied().stringify(), formatted.isSatisfied());
+		assertEquals("<p>1982&amp;04</p>", formatted.get().evaluateToString(input));
+		input.setMeeting(Date.from(Instant.parse("2026-03-29T00:30:00Z")));
+		var calendar = factory.parse("${input.meeting.plusCalendar(DateOffset{1, ::day}).format(\"yyyy-MM-dd HH:mm\")}");
+		assertTrue(calendar.isSatisfied() ? "" : calendar.whyUnsatisfied().stringify(), calendar.isSatisfied());
+		assertEquals("2026-03-30 01:30", calendar.get().evaluateToString(input));
+		var exact = factory.parse("${input.meeting.plus(TimeSpan{1, ::day}).format(\"yyyy-MM-dd HH:mm\")}");
+		assertTrue(exact.isSatisfied() ? "" : exact.whyUnsatisfied().stringify(), exact.isSatisfied());
+		assertEquals("2026-03-30 02:30", exact.get().evaluateToString(input));
+	}
 	@Test
 	public void modernPropertyPathsAllowWhitespaceAroundAccessOperators() {
 		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TestPerson.T);
