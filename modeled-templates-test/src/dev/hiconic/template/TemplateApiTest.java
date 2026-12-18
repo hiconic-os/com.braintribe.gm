@@ -73,6 +73,14 @@ public class TemplateApiTest {
 				.defaults(TemplateDefaults.builder().locale(Locale.GERMANY).zone(ZoneId.of("Europe/Berlin")).build())
 				.cmdResolver(resolver)
 				.withRoot(TemporalTestInput.T);
+		var missingUnit = factory.parse("${input.birthday + TimeSpan{5}}");
+		assertTrue(missingUnit.isUnsatisfied());
+		assertTrue(missingUnit.whyUnsatisfied().stringify(), missingUnit.whyUnsatisfied().stringify().contains("TimeSpan requires a unit"));
+		var unknownUnit = factory.parse("${input.birthday + TimeSpan{5, ::days}}");
+		assertTrue(unknownUnit.isUnsatisfied());
+		assertTrue(unknownUnit.whyUnsatisfied().stringify(), unknownUnit.whyUnsatisfied().stringify().contains("Unknown constant"));
+		var qualifiedUnit = factory.parse("${input.birthday + TimeSpan{5, com.braintribe.model.time.TimeUnit::day}}");
+		assertTrue(qualifiedUnit.isSatisfied() ? "" : qualifiedUnit.whyUnsatisfied().stringify(), qualifiedUnit.isSatisfied());
 		TemporalTestInput input = TemporalTestInput.T.create();
 		input.setBirthday(Date.from(Instant.parse("1982-04-17T00:00:00Z")));
 		input.setMeeting(Date.from(Instant.parse("2026-07-10T12:00:00Z")));

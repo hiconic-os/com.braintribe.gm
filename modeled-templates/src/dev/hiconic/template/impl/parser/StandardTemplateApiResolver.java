@@ -115,6 +115,7 @@ import dev.hiconic.template.model.core.instr.VariableAssignmentTarget;
 import dev.hiconic.template.model.core.instr.InvokeInstruction;
 import dev.hiconic.template.model.core.instr.WhitespacePolicy;
 import dev.hiconic.template.model.parse.TextRange;
+import dev.hiconic.template.model.parse.TemplateParseError;
 
 public class StandardTemplateApiResolver implements TemplateParserResolver, TemplateValueExpressionResolver, ValidationContext {
 	private dev.hiconic.template.api.TemplateSyntaxDialect syntaxDialect = dev.hiconic.template.api.TemplateSyntaxDialect.CLASSIC;
@@ -897,6 +898,10 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		Maybe<ParsedLiteral> literal = literalParser.parse(source, expectedType);
 		if (literal.isSatisfied())
 			return Maybe.complete(new ParsedValueExpression(literal.get().value(), literal.get().type()));
+		// An enum-shaped literal has already been recognized. Preserve its specific failure
+		// (for example an unknown constant) instead of falling back to a bare string.
+		if (source.matches("(?:[A-Za-z_][A-Za-z0-9_.$]*)?::[A-Za-z_][A-Za-z0-9_]*"))
+			return Maybe.empty(literal.whyUnsatisfied());
 
 		if (isCollectionLiteralSyntax(source, expectedType))
 			return resolveCollectionLiteral(source, expectedType);
@@ -1479,13 +1484,25 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 			if (arguments.isUnsatisfied())
 				return Maybe.empty(arguments.whyUnsatisfied());
 			Maybe<? extends GenericEntity> entity = reflectedEntityNormalizer.normalize(entityType, arguments.get());
-			return entity.isSatisfied()
-					? Maybe.complete(new ParsedValueExpression(entity.get(), entityType))
-					: Maybe.empty(entity.whyUnsatisfied());
+			if (entity.isUnsatisfied()) return Maybe.empty(entity.whyUnsatisfied());
+			if (entityType == com.braintribe.model.time.TimeSpan.T
+					&& ((com.braintribe.model.time.TimeSpan) entity.get()).getUnit() == null)
+				return missingLiteralField("TimeSpan requires a unit, for example ::day", body.range());
+			if (entityType == com.braintribe.model.time.DateOffset.T
+					&& ((com.braintribe.model.time.DateOffset) entity.get()).getOffset() == null)
+				return missingLiteralField("DateOffset requires an offset unit, for example ::day", body.range());
+			return Maybe.complete(new ParsedValueExpression(entity.get(), entityType));
 		}
 		if (expectedType instanceof MapType mapType)
 			return withinRange(body.range(), () -> resolveMapLiteral(body.text(), mapType));
 		return Maybe.empty(ParseError.create("Cannot infer structured literal type without an entity- or map-typed binding target"));
+	}
+
+	private static Maybe<ParsedValueExpression> missingLiteralField(String message, TextRange range) {
+		TemplateParseError reason = TemplateParseError.T.create();
+		reason.setText(message + " at line " + range.getStart().getLine() + ", column " + range.getStart().getColumn());
+		reason.setRange(range);
+		return Maybe.empty(reason);
 	}
 
 	private Maybe<ParsedValueExpression> resolveMapLiteral(String body, MapType mapType) {
