@@ -1,6 +1,7 @@
 package com.braintribe.gm.graphfetching;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.Test;
@@ -23,6 +24,7 @@ import com.braintribe.testing.tools.gm.GmTestTools;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class GraphFetchingTest extends AbstractGraphFetchingTest {
@@ -88,6 +90,19 @@ public class GraphFetchingTest extends AbstractGraphFetchingTest {
 		}
 		Fetching.build(session, deeper).queryFactory(countingFactory).fetchMissing(Collections.singleton(company));
 		assertEquals(2, queries.get());
+	}
+
+	@Test
+	public void fetchMissingKeepsDetachedIdentityAcrossProperties() {
+		PersistenceGmSession session = newSession();
+		List<Company> companies = Fetching.fetchDetached(session,
+				Fetching.rootNode(Company.T, Fetching.node(Company.address)), lazySeeder.get().getIdmCompanies());
+		EntityGraphNode graph = Fetching.rootNode(Company.T,
+				Fetching.node(Company.lawyer), Fetching.node(Company.owners));
+
+		Fetching.fetchMissing(session, graph, companies);
+
+		assertSame(companies.get(0).getLawyer(), companies.get(1).getOwners().iterator().next());
 	}
 
 	private FetchQueryFactory countingFactory(PersistenceGmSession session, AtomicInteger queries) {
