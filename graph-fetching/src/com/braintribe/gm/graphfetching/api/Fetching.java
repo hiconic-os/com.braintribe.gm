@@ -139,6 +139,11 @@ public interface Fetching {
 		build(session, node).fetch(entities);
 	}
 
+	/** Completes only absent paths of the requested graph on the supplied entities. */
+	static void fetchMissing(PersistenceGmSession session, AbstractEntityGraphNode node, Collection<? extends GenericEntity> entities) {
+		build(session, node).fetchMissing(entities);
+	}
+
 	static FetchBuilder build(PersistenceGmSession session, AbstractEntityGraphNode node) {
 		return new FetchBuilderImpl(session, node);
 	}

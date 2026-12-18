@@ -127,6 +127,35 @@ public class FetchBuilderImpl implements FetchBuilder {
 		}
 	}
 
+	@Override
+	public void fetchMissing(Collection<? extends GenericEntity> entities) {
+		new MissingPathFetching(node, entities, this::fetchShallow).fetch();
+	}
+
+	private void fetchShallow(AbstractEntityGraphNode shallowNode, Collection<? extends GenericEntity> entities) {
+		FetchBuilderImpl builder = new FetchBuilderImpl(session, shallowNode);
+		builder.queryFactory = queryFactory;
+		builder.executor = executor;
+		builder.bulkSize = bulkSize;
+		builder.maxParallel = maxParallel;
+		builder.joinProbabilityThreshold = joinProbabilityThreshold;
+		builder.joinProbabilityDefault = joinProbabilityDefault;
+		builder.toOneScalarThreshold = toOneScalarThreshold;
+		builder.parallelization = parallelization;
+		builder.polymorphicJoin = polymorphicJoin;
+		builder.toOneJoinThreshold = toOneJoinThreshold;
+		List<GenericEntity> attached = new ArrayList<>();
+		List<GenericEntity> detached = new ArrayList<>();
+		for (GenericEntity entity : entities) {
+			if (entity.session() == session)
+				attached.add(entity);
+			else
+				detached.add(entity);
+		}
+		builder.fetch(attached);
+		builder.fetch(detached);
+	}
+
 	private FetchProcessing fetchProcessing() {
 		final FetchProcessing fetchProcessing;
 		if (queryFactory != null)
