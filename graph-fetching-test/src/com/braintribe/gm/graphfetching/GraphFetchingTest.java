@@ -7,16 +7,11 @@ import org.junit.Test;
 
 import com.braintribe.gm.graphfetching.api.Fetching;
 import com.braintribe.gm.graphfetching.api.node.EntityGraphNode;
-import com.braintribe.gm.graphfetching.api.query.FetchQuery;
 import com.braintribe.gm.graphfetching.api.query.FetchQueryFactory;
-import com.braintribe.gm.graphfetching.api.query.FetchQueryOptions;
-import com.braintribe.gm.graphfetching.api.query.FetchResults;
-import com.braintribe.gm.graphfetching.processing.query.GmSessionFetchQueryFactory;
 import com.braintribe.gm.graphfetching.test.model.Address;
 import com.braintribe.gm.graphfetching.test.model.Company;
 import com.braintribe.gm.graphfetching.test.model.Person;
 import com.braintribe.model.access.IncrementalAccess;
-import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.processing.session.api.persistence.PersistenceGmSession;
 import com.braintribe.testing.tools.gm.GmTestTools;
 
@@ -90,35 +85,4 @@ public class GraphFetchingTest extends AbstractGraphFetchingTest {
 		assertEquals(2, queries.get());
 	}
 
-	private FetchQueryFactory countingFactory(PersistenceGmSession session, AtomicInteger queries) {
-		FetchQueryFactory delegate = new GmSessionFetchQueryFactory(session);
-		return new FetchQueryFactory() {
-			@Override
-			public FetchQuery createQuery(EntityType<?> entityType, String defaultPartition, FetchQueryOptions options) {
-				FetchQuery query = delegate.createQuery(entityType, defaultPartition, options);
-				return new FetchQuery() {
-					@Override
-					public com.braintribe.gm.graphfetching.api.query.FetchSource from() {
-						return query.from();
-					}
-
-					@Override
-					public FetchResults fetchFor(java.util.Set<Object> entityIds) {
-						queries.incrementAndGet();
-						return query.fetchFor(entityIds);
-					}
-
-					@Override
-					public String stringify() {
-						return query.stringify();
-					}
-				};
-			}
-
-			@Override
-			public boolean supportsSubTypeJoin() {
-				return delegate.supportsSubTypeJoin();
-			}
-		};
-	}
 }
