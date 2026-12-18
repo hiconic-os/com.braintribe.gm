@@ -1,5 +1,25 @@
 # Integrated graph fetching
 
+## Current implementation
+
+`FetchBuilderImpl` routes `fetch`, `fetchDetached`, and `fetchMissing` through one flat, breadth-first walker. Refresh
+queries every requested association and collection; missing fetches query only absent owners. A shallow clone is made
+only for the distinct root objects returned by `fetchDetached`. No final graph merge takes place.
+
+The coordinator on the calling thread owns the invocation identity map, checks the session identity cache whenever
+a result entity appears, registers newly hydrated entities with history suspended, and links properties. A session
+manifestation can still be announced when a new entity becomes visible; hydration emits no property change event.
+It also combines already-loaded and newly queried children before walking deeper. A failed bulk leaves that bulk absent
+and a later `fetchMissing` can resume; previously completed bulks stay hydrated.
+
+The Hibernate factory explicitly opts into concurrent detached queries. The walker limits outstanding bulks to
+`maxParallel`, hands rows over through a 256-row queue per bulk, and applies them serially. The generic
+GM-session factory remains serial because its queries use one session. Legacy join-tuning builder methods remain for
+source compatibility but have no effect on the flat walker.
+
+Scalar fields are hydrated with their entity query; scalar collections remain explicit graph edges. Translating
+`TraversingCriterion` to graph nodes and integrating the walker into `IncrementalAccess` are separate follow-up work.
+
 ## Invariants
 
 * A fetch invocation has one identity registry. A persistent identity includes its concrete type, partition, and id; subtype and base-type lookups must resolve to the same entry.

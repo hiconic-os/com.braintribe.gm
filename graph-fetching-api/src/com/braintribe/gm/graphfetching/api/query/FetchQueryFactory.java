@@ -8,4 +8,9 @@ public interface FetchQueryFactory {
 	}
 	FetchQuery createQuery(EntityType<?> entityType, String defaultPartition, FetchQueryOptions options);
 	boolean supportsSubTypeJoin();
+
+	/** Queries and their detached results may be produced on independent worker threads. */
+	default boolean supportsParallelQueries() {
+		return false;
+	}
 }

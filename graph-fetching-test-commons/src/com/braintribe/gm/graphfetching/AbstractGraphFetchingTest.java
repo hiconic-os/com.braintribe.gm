@@ -7,12 +7,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.logging.FileHandler;
 import java.util.logging.Formatter;
@@ -32,6 +34,13 @@ import com.braintribe.gm._GraphFetchingTestModel_;
 import com.braintribe.gm.graphfetching.api.FetchBuilder;
 import com.braintribe.gm.graphfetching.api.Fetching;
 import com.braintribe.gm.graphfetching.api.node.EntityGraphNode;
+import com.braintribe.gm.graphfetching.api.query.FetchQuery;
+import com.braintribe.gm.graphfetching.api.query.FetchQueryFactory;
+import com.braintribe.gm.graphfetching.api.query.FetchQueryOptions;
+import com.braintribe.gm.graphfetching.api.query.FetchResults;
+import com.braintribe.gm.graphfetching.api.query.FetchSource;
+import com.braintribe.gm.graphfetching.processing.query.GmSessionFetchQueryFactory;
+import com.braintribe.gm.graphfetching.test.model.Address;
 import com.braintribe.gm.graphfetching.processing.fetch.FetchProcessing;
 import com.braintribe.gm.graphfetching.test.gen.TechDataGenerator;
 import com.braintribe.gm.graphfetching.test.gen.TechDataGenerator.Config;
@@ -39,6 +48,9 @@ import com.braintribe.gm.graphfetching.test.gen.TechDataGenerator.IdMode;
 import com.braintribe.gm.graphfetching.test.model.Company;
 import com.braintribe.gm.graphfetching.test.model.Person;
 import com.braintribe.gm.graphfetching.test.model.data.DataManagement;
+import com.braintribe.gm.graphfetching.test.model.data.DataResource;
+import com.braintribe.gm.graphfetching.test.model.data.DataSource;
+import com.braintribe.gm.graphfetching.test.model.data.ChunkedSource;
 import com.braintribe.gm.graphfetching.test.model.tech.Entitya;
 import com.braintribe.model.access.IncrementalAccess;
 import com.braintribe.model.generic.GMF;
@@ -277,6 +289,249 @@ public abstract class AbstractGraphFetchingTest implements GraphFetchingTestCons
 	protected PersistenceGmSession newSession() {
 		return GmTestTools.newSession(persistenceContext.access);
 	}
+
+	protected FetchQueryFactory queryFactoryForTests(PersistenceGmSession session) {
+		return new GmSessionFetchQueryFactory(session);
+	}
+
+	protected FetchQueryFactory countingFactory(PersistenceGmSession session, AtomicInteger queries) {
+		FetchQueryFactory delegate = queryFactoryForTests(session);
+		return new FetchQueryFactory() {
+			@Override
+			public FetchQuery createQuery(EntityType<?> entityType, String defaultPartition, FetchQueryOptions options) {
+				FetchQuery query = delegate.createQuery(entityType, defaultPartition, options);
+				return new FetchQuery() {
+					@Override
+					public FetchSource from() {
+						return query.from();
+					}
+
+					@Override
+					public FetchResults fetchFor(Set<Object> entityIds) {
+						queries.incrementAndGet();
+						return query.fetchFor(entityIds);
+					}
+
+					@Override
+					public String stringify() {
+						return query.stringify();
+					}
+				};
+			}
+
+			@Override
+			public boolean supportsSubTypeJoin() {
+				return delegate.supportsSubTypeJoin();
+			}
+		};
+	}
+
+	@Test
+	public void fetchMissingKeepsDetachedIdentityAcrossProperties() {
+		PersistenceGmSession session = newSession();
+		List<Company> companies = fetchBuilder(session,
+				Fetching.rootNode(Company.T, Fetching.node(Company.address)))
+				.fetchDetached(lazySeeder.get().getIdmCompanies());
+		EntityGraphNode graph = Fetching.rootNode(Company.T,
+				Fetching.node(Company.lawyer), Fetching.node(Company.owners));
+
+		fetchBuilder(session, graph).fetchMissing(companies);
+
+		Assertions.assertThat(companies.get(0).getLawyer())
+				.isSameAs(companies.get(1).getOwners().iterator().next());
+	}
+
+	@Test
+	public void fetchMissingUsesSessionEntityDiscoveredByQuery() {
+		PersistenceGmSession session = newSession();
+		Company stored = lazySeeder.get().getIdmCompanies().get(0);
+		Person storedLawyer = stored.getLawyer();
+		Person lawyer = session.query().entity(Person.T, storedLawyer.getId()).require();
+		fetchBuilder(session, Fetching.rootNode(Person.T,
+				Fetching.node(Person.address, Fetching.node(Address.city))))
+				.fetch(java.util.Collections.singleton(lawyer));
+		Company company = session.query().entity(Company.T, stored.getId()).require();
+
+		AtomicInteger queries = new AtomicInteger();
+		EntityGraphNode graph = Fetching.rootNode(Company.T,
+				Fetching.node(Company.lawyer,
+						Fetching.node(Person.address, Fetching.node(Address.city))));
+		fetchBuilder(session, graph).queryFactory(countingFactory(session, queries))
+				.fetchMissing(java.util.Collections.singleton(company));
+
+		Assertions.assertThat(company.getLawyer()).isSameAs(lawyer);
+		Assertions.assertThat(lawyer.getAddress().getCity()).isNotNull();
+		Assertions.assertThat(queries.get()).isEqualTo(1);
+	}
+
+	@Test
+	public void fetchMissingQueriesOnlyTheAbsentOwnersAndKeepsTheNextCohort() {
+		PersistenceGmSession session = newSession();
+		List<Company> companies = fetchBuilder(session, Fetching.rootNode(Company.T,
+				Fetching.node(Company.address))).fetchDetached(lazySeeder.get().getIdmCompanies());
+		EntityGraphNode lawyerAndAddress = Fetching.rootNode(Company.T,
+				Fetching.node(Company.lawyer, Fetching.node(Person.address)));
+		fetchBuilder(session, lawyerAndAddress).fetchMissing(java.util.Collections.singleton(companies.get(0)));
+
+		Person loadedLawyer = companies.get(0).getLawyer();
+		Address loadedAddress = loadedLawyer.getAddress();
+		AtomicInteger queries = new AtomicInteger();
+		fetchBuilder(session, lawyerAndAddress).queryFactory(countingFactory(session, queries)).fetchMissing(companies);
+
+		Assertions.assertThat(queries.get()).isEqualTo(2);
+		Assertions.assertThat(companies.get(0).getLawyer()).isSameAs(loadedLawyer);
+		Assertions.assertThat(loadedLawyer.getAddress()).isSameAs(loadedAddress);
+		Assertions.assertThat(companies.get(1).getLawyer().getAddress()).isNotNull();
+	}
+
+	@Test
+	public void fetchedAndPreviouslyLoadedChildrenShareOneDeepCohort() {
+		PersistenceGmSession session = newSession();
+		List<Company> stored = lazySeeder.get().getCompanies().subList(0, 5);
+		List<Company> companies = fetchBuilder(session,
+				Fetching.rootNode(Company.T, Fetching.node(Company.address))).fetchDetached(stored);
+		EntityGraphNode lawyerOnly = Fetching.rootNode(Company.T, Fetching.node(Company.lawyer));
+		fetchBuilder(session, lawyerOnly).fetchMissing(Arrays.asList(companies.get(2), companies.get(4)));
+
+		Map<EntityType<?>, List<Set<Object>>> queried = new HashMap<>();
+		FetchQueryFactory delegate = queryFactoryForTests(session);
+		FetchQueryFactory recording = new FetchQueryFactory() {
+			@Override
+			public FetchQuery createQuery(EntityType<?> type, String partition, FetchQueryOptions options) {
+				FetchQuery query = delegate.createQuery(type, partition, options);
+				return new FetchQuery() {
+					@Override public FetchSource from() { return query.from(); }
+					@Override public FetchResults fetchFor(Set<Object> ids) {
+						queried.computeIfAbsent(type, ignored -> new ArrayList<>()).add(new HashSet<>(ids));
+						return query.fetchFor(ids);
+					}
+					@Override public String stringify() { return query.stringify(); }
+				};
+			}
+			@Override public boolean supportsSubTypeJoin() { return delegate.supportsSubTypeJoin(); }
+		};
+		EntityGraphNode graph = Fetching.rootNode(Company.T,
+				Fetching.node(Company.lawyer, Fetching.node(Person.address)));
+		fetchBuilder(session, graph).queryFactory(recording).fetchMissing(companies);
+		Assertions.assertThat(queried.get(Company.T)).hasSize(1);
+		Assertions.assertThat(queried.get(Company.T).get(0)).hasSize(3);
+		Assertions.assertThat(queried.get(Person.T)).hasSize(1);
+		for (Company company : companies)
+			Assertions.assertThat(company.getLawyer().getAddress()).isNotNull();
+	}
+
+	@Test
+	public void fetchMissingTreatsPresentNullAndEmptyCollectionAsLoaded() {
+		PersistenceGmSession session = newSession();
+		Company stored = lazySeeder.get().getIdmCompanies().get(0);
+		Company company = session.query().entity(Company.T, stored.getId()).require();
+		Company.T.getProperty(Company.lawyer).setDirect(company, null);
+		Company.T.getProperty(Company.owners).setDirect(company, new HashSet<Person>());
+		AtomicInteger queries = new AtomicInteger();
+		fetchBuilder(session, Fetching.rootNode(Company.T,
+				Fetching.node(Company.lawyer), Fetching.node(Company.owners)))
+				.queryFactory(countingFactory(session, queries)).fetchMissing(java.util.Collections.singleton(company));
+		Assertions.assertThat(queries.get()).isZero();
+		Assertions.assertThat(company.getLawyer()).isNull();
+		Assertions.assertThat(company.getOwners()).isEmpty();
+	}
+
+	@Test
+	public void hydrationPreservesLocalScalarChangesWithoutPropertyManipulations() {
+		PersistenceGmSession session = newSession();
+		Company stored = lazySeeder.get().getIdmCompanies().get(0);
+		Company company = session.query().entity(Company.T, stored.getId()).require();
+		company.setName("locally changed");
+		List<com.braintribe.model.generic.manipulation.Manipulation> notifications = new ArrayList<>();
+		com.braintribe.model.generic.tracking.ManipulationListener listener = notifications::add;
+		session.listeners().add(listener);
+		try {
+			fetchBuilder(session, Fetching.rootNode(Company.T, Fetching.node(Company.lawyer)))
+					.fetchMissing(java.util.Collections.singleton(company));
+			Assertions.assertThat(company.getName()).isEqualTo("locally changed");
+			Assertions.assertThat(company.getLawyer()).isNotNull();
+			for (com.braintribe.model.generic.manipulation.Manipulation notification : notifications)
+				Assertions.assertThat(notification.manipulationType())
+						.isEqualTo(com.braintribe.model.generic.manipulation.ManipulationType.MANIFESTATION);
+		} finally {
+			session.listeners().remove(listener);
+		}
+	}
+
+	@Test
+	public void hydratedCollectionStillTracksLaterUserChanges() {
+		PersistenceGmSession session = newSession();
+		Company stored = lazySeeder.get().getIdmCompanies().get(0);
+		Company company = session.query().entity(Company.T, stored.getId()).require();
+		fetchBuilder(session, Fetching.rootNode(Company.T, Fetching.node(Company.owners)))
+				.fetchMissing(java.util.Collections.singleton(company));
+		AtomicInteger notifications = new AtomicInteger();
+		com.braintribe.model.generic.tracking.ManipulationListener listener = ignored -> notifications.incrementAndGet();
+		session.listeners().add(listener);
+		try {
+			company.getOwners().clear();
+			Assertions.assertThat(notifications.get()).isGreaterThan(0);
+		} finally {
+			session.listeners().remove(listener);
+		}
+	}
+
+	@Test
+	public void fetchMissingResumesAfterAPropertyQueryFails() {
+		PersistenceGmSession session = newSession();
+		Company stored = lazySeeder.get().getIdmCompanies().get(0);
+		Company company = session.query().entity(Company.T, stored.getId()).require();
+		AtomicInteger queries = new AtomicInteger();
+		FetchQueryFactory delegate = countingFactory(session, queries);
+		FetchQueryFactory failingOnce = new FetchQueryFactory() {
+			@Override
+			public FetchQuery createQuery(EntityType<?> type, String partition, FetchQueryOptions options) {
+				FetchQuery query = delegate.createQuery(type, partition, options);
+				return new FetchQuery() {
+					@Override public FetchSource from() { return query.from(); }
+					@Override public FetchResults fetchFor(Set<Object> ids) {
+						if (queries.get() == 1) {
+							queries.incrementAndGet();
+							throw new IllegalStateException("injected query failure");
+						}
+						return query.fetchFor(ids);
+					}
+					@Override public String stringify() { return query.stringify(); }
+				};
+			}
+			@Override public boolean supportsSubTypeJoin() { return delegate.supportsSubTypeJoin(); }
+		};
+		EntityGraphNode graph = Fetching.rootNode(Company.T,
+				Fetching.node(Company.lawyer), Fetching.node(Company.owners));
+		Assertions.assertThatThrownBy(() -> fetchBuilder(session, graph).queryFactory(failingOnce)
+				.fetchMissing(java.util.Collections.singleton(company)))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining("injected query failure");
+		Assertions.assertThat(company.getLawyer()).isNotNull();
+		Assertions.assertThat(Company.T.getProperty(Company.owners).isAbsent(company)).isTrue();
+		fetchBuilder(session, graph).queryFactory(failingOnce).fetchMissing(java.util.Collections.singleton(company));
+		Assertions.assertThat(queries.get()).isEqualTo(3);
+		Assertions.assertThat(company.getOwners()).isNotEmpty();
+	}
+
+	@Test
+	public void fetchMissingPreservesMapsAndNestedScalarLists() {
+		PersistenceGmSession session = newSession();
+		DataManagement stored = lazyDataGenerator.get().getDataManagement();
+		DataManagement management = session.query().entity(DataManagement.T, stored.getId()).require();
+		EntityGraphNode graph = Fetching.rootNode(DataManagement.T,
+				Fetching.node(DataManagement.resourcesByName, Fetching.node(DataResource.altNames)),
+				Fetching.node(DataManagement.sourceHashes),
+				Fetching.node(DataManagement.sourceOccurrences),
+				Fetching.node(DataManagement.lableRatings));
+		fetchBuilder(session, graph).fetchMissing(java.util.Collections.singleton(management));
+		Assertions.assertThat(management.getResourcesByName()).hasSameSizeAs(stored.getResourcesByName());
+		Assertions.assertThat(management.getSourceHashes()).hasSameSizeAs(stored.getSourceHashes());
+		Assertions.assertThat(management.getSourceOccurrences()).hasSameSizeAs(stored.getSourceOccurrences());
+		Assertions.assertThat(management.getLableRatings()).isEqualTo(stored.getLableRatings());
+		for (Map.Entry<String, DataResource> entry : management.getResourcesByName().entrySet())
+			Assertions.assertThat(entry.getValue().getAltNames())
+					.isEqualTo(stored.getResourcesByName().get(entry.getKey()).getAltNames());
+	}
 	
 	
 	private static class TcTest {
@@ -385,6 +640,26 @@ public abstract class AbstractGraphFetchingTest implements GraphFetchingTestCons
 		
 		fetchTestBuilder(session, graphNode, true).test(dataManagement, () -> dataManagement);
 	}
+
+	@Test
+	public void fetchMissingTraversesPolymorphismAndCycles() {
+		PersistenceGmSession session = newSession();
+		DataManagement stored = lazyDataGenerator.get().getDataManagement();
+		DataManagement management = session.query().entity(DataManagement.T, stored.getId()).require();
+		EntityGraphNode graph = Fetching.reachable(DataManagement.T)
+				.polymorphy(new BasicModelOracle(model)).build();
+		fetchBuilder(session, graph).fetchMissing(java.util.Collections.singleton(management));
+		Assertions.assertThat(management.getSources()).hasSameSizeAs(stored.getSources());
+		Map<Object, DataSource> byId = new HashMap<>();
+		for (DataSource source : management.getSources())
+			byId.put(source.getId(), source);
+		for (DataResource resource : management.getResources())
+			Assertions.assertThat(resource.getSource()).isSameAs(byId.get(resource.getSource().getId()));
+		for (DataSource source : management.getSources())
+			if (source instanceof ChunkedSource)
+				for (DataSource chunk : ((ChunkedSource) source).getChunks())
+					Assertions.assertThat(chunk).isSameAs(byId.get(chunk.getId()));
+	}
 	
 	@Test
 	public void testReachable() {
@@ -480,6 +755,27 @@ public abstract class AbstractGraphFetchingTest implements GraphFetchingTestCons
 		Assertions.assertThat(comparisonResult.equal())//
 				.describedAs(() -> comparisonResult.mismatchDescription() + " @ " + stringify(comparisonResult.firstMismatchPath())).isTrue();
 
+	}
+
+	@Test
+	public void fetchMissingMatchesTheBasicGraphIncludingCollections() {
+		PersistenceGmSession session = newSession();
+		List<Company> companies = lazySeeder.get().getCompanies();
+		Set<Object> ids = companies.stream().map(Company::getId).collect(Collectors.toSet());
+		Company prototype = Fetching.graphPrototype(Company.T);
+		prototype.getAddress().getCity();
+		prototype.getContracts();
+		prototype.getOwners().iterator().next().getAddress().getCity();
+		EntityGraphNode graph = Fetching.rootNode(prototype);
+		Set<Company> expected = new HashSet<>(Fetching.fetchFromLocal(graph, companies));
+		Set<Company> actual = new HashSet<>(session.query().entities(EntityQuery.create(Company.T)
+				.where(EntityQueries.in(EntityQueries.property(GenericEntity.id), ids))).list());
+		fetchBuilder(session, graph).fetchMissing(actual);
+		AssemblyComparisonResult comparison = AssemblyComparison.build().useGlobalId().enableTracking()
+				.compare(expected, actual);
+		Assertions.assertThat(comparison.equal())
+				.describedAs(() -> comparison.mismatchDescription() + " @ " + stringify(comparison.firstMismatchPath()))
+				.isTrue();
 	}
 
 	protected String stringify(IModelPathElement element) {

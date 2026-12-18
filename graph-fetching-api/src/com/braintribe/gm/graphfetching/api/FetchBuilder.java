@@ -11,12 +11,23 @@ public interface FetchBuilder {
 	FetchBuilder queryFactory(FetchQueryFactory queryFactory);
 	FetchBuilder executor(ExecutorService executor);
 	FetchBuilder bulkSize(int bulkSize);
+	/** Retained for compatibility. The integrated walker always uses flat property queries. */
+	@Deprecated
 	FetchBuilder toOneJoinThreshold(int toOneJoinThreshold);
+	/** Retained for compatibility. The integrated walker always uses flat property queries. */
+	@Deprecated
 	FetchBuilder toOneScalarThreshold(int threshold);
+	/** Retained for compatibility. The integrated walker always uses flat property queries. */
+	@Deprecated
 	FetchBuilder joinProbabilityThreshold(double threshold);
+	/** Retained for compatibility. The integrated walker always uses flat property queries. */
+	@Deprecated
 	FetchBuilder joinProbabilityDefault(double probability);
 	FetchBuilder maxParallel(int maxParallel);
+	/** Bulk parallelism is used only when the query factory declares concurrent queries safe. */
 	FetchBuilder parallelization(FetchParallelization parallelization);
+	/** Retained for compatibility. The integrated walker handles polymorphic graph nodes without joins. */
+	@Deprecated
 	FetchBuilder polymorphicJoin(boolean polymorphicJoin);
 	
 	<E extends GenericEntity> List<E> fetchDetached(Collection<? extends E> entities);
