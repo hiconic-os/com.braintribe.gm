@@ -36,4 +36,7 @@ public interface MemberFunctionDefinition extends GenericEntity {
 	void setDefaultConversion(boolean defaultConversion);
 	String getDescription();
 	void setDescription(String description);
+	/** PlateScript expression evaluated with the modeled invocation bound as {@code input}. */
+	String getSource();
+	void setSource(String source);
 }

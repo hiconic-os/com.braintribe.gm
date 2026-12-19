@@ -55,6 +55,25 @@ import dev.hiconic.template.test.model.TemporalTestInput;
 
 public class TemplateApiTest {
 	@Test
+	public void plateScriptBodiesCanImplementModeledFunctionsAndInstructions() {
+		var registry = new dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry();
+		dev.hiconic.template.impl.StandardTemplateExperts.register(registry);
+		registry.registerPlateScriptFunction(dev.hiconic.template.test.model.TestCompletedDescriptor.T, "input.value");
+		registry.registerPlateScriptInstruction(dev.hiconic.template.test.model.TestBlockInstruction.T,
+				"emit(input.condition ? \"yes\" : \"no\")");
+		var output = new java.io.ByteArrayOutputStream();
+		var context = new dev.hiconic.template.impl.RuntimeTemplateEvaluationContext(registry, output,
+				StandardCharsets.UTF_8, false);
+		var function = dev.hiconic.template.test.model.TestCompletedDescriptor.T.create();
+		function.setValue("Ada");
+		assertEquals("Ada", context.evaluate(function));
+		var instruction = dev.hiconic.template.test.model.TestBlockInstruction.T.create();
+		instruction.setCondition(true);
+		context.evaluate(instruction);
+		assertEquals("yes", output.toString(StandardCharsets.UTF_8));
+	}
+
+	@Test
 	public void temporalPropertiesHaveVisibleTypesAndStableFormattingThroughCalculationsAndPipes() {
 		var resolver = CmdResolverImpl.create(new BasicModelOracle(TemporalTestInput.T.getModel().getMetaModel())).done();
 		var property = TemporalTestInput.T.findProperty("birthday");
@@ -257,8 +276,8 @@ public class TemplateApiTest {
 					definition.setResultType(dev.hiconic.template.api.MemberFunctionTypes.exact("string"));
 					definition.setParameters(java.util.List.of());
 					definition.setReceiverProperty("receiver");
-					registry.registerMemberFunction(TestPersonMemberName.T, definition,
-							(context, call) -> Maybe.complete("person:" + call.getReceiver().getName()));
+					definition.setSource("\"person:\" + input.receiver.name");
+					registry.registerMemberFunction(TestPersonMemberName.T, definition);
 					var read = dev.hiconic.template.model.core.MemberFunctionDefinition.T.create();
 					read.setFunctionId("test.person.index.read"); read.setName("get"); read.setOperator("[]");
 					read.setReceiverType(dev.hiconic.template.api.MemberFunctionTypes.exact(TestPerson.T.getTypeSignature()));
@@ -267,8 +286,8 @@ public class TemplateApiTest {
 					key.setName("key"); key.setPropertyName("key"); key.setType(dev.hiconic.template.api.MemberFunctionTypes.exact("string"));
 					read.setParameters(java.util.List.of(key));
 					read.setReceiverProperty("receiver"); read.setOperatorProperties(java.util.List.of("key"));
-					registry.registerMemberFunction(TestPersonMemberRead.T, read, (context, call) ->
-							Maybe.complete(call.getKey().equals("name") ? call.getReceiver().getName() : null));
+					read.setSource("input.key == \"name\" ? input.receiver.name : \"\"");
+					registry.registerMemberFunction(TestPersonMemberRead.T, read);
 				}).withRoot(TestPerson.T);
 		assertEquals("person:Ada / Ada", custom.parse("${input.name()} / ${input.name}").get().evaluateToString(person));
 		assertEquals("Ada", custom.parse("${input[\"name\"]}").get().evaluateToString(person));

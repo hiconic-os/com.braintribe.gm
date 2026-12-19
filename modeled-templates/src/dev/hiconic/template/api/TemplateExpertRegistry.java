@@ -9,6 +9,11 @@ import dev.hiconic.template.model.core.ExpressionFormDefinition;
 import dev.hiconic.template.model.core.DirectiveFormDefinition;
 import dev.hiconic.template.model.core.output.SafeOutput;
 public interface TemplateExpertRegistry {
+	/** Register a member, including an operator, whose body is PlateScript. */
+	default <C extends dev.hiconic.template.model.core.vd.MemberCall> void registerMemberFunction(
+			EntityType<C> invocationType, dev.hiconic.template.model.core.MemberFunctionDefinition definition) {
+		throw new UnsupportedOperationException("PlateScript member functions are not supported by this registry");
+	}
 	default <C extends dev.hiconic.template.model.core.vd.MemberCall> void registerMemberFunction(
 			EntityType<C> invocationType, dev.hiconic.template.model.core.MemberFunctionDefinition definition,
 			MemberFunctionExpert<C> expert) {
@@ -27,6 +32,16 @@ public interface TemplateExpertRegistry {
 	}
 
 	default java.util.List<DirectiveFormDefinition> directiveForms() { return java.util.List.of(); }
+
+	/** Registers a modeled value call implemented by a PlateScript expression. */
+	default <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, String source) {
+		throw new UnsupportedOperationException("PlateScript functions are not supported by this registry");
+	}
+
+	/** Registers a modeled instruction implemented by a PlateScript expression. */
+	default <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, String source) {
+		throw new UnsupportedOperationException("PlateScript instructions are not supported by this registry");
+	}
 
 	/**
 	 * The ceiling of output types this configuration's sink admits (the sink capability behind

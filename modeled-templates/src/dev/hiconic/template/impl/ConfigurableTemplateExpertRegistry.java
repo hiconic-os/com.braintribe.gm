@@ -30,6 +30,27 @@ import dev.hiconic.template.model.core.TemplateNode;
 import dev.hiconic.template.model.core.output.SafeOutput;
 
 public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistry {
+	@Override
+	public <C extends dev.hiconic.template.model.core.vd.MemberCall> void registerMemberFunction(
+			EntityType<C> invocationType, MemberFunctionDefinition definition) {
+		Objects.requireNonNull(definition, "definition");
+		PlateScriptBody body = new PlateScriptBody(this, invocationType, definition.getSource());
+		registerMemberFunction(invocationType, definition,
+				(context, invocation) -> com.braintribe.gm.model.reason.Maybe.complete(body.evaluate(context, invocation)));
+	}
+
+	@Override
+	public <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, String source) {
+		PlateScriptBody body = new PlateScriptBody(this, invocationType, source);
+		registerVdEvaluator(invocationType,
+				(context, invocation) -> com.braintribe.gm.model.reason.Maybe.complete(body.evaluate(context, invocation)));
+	}
+
+	@Override
+	public <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, String source) {
+		PlateScriptBody body = new PlateScriptBody(this, invocationType, source);
+		registerEvaluator(invocationType, (context, invocation) -> body.evaluate(context, invocation));
+	}
 	private final Map<EntityType<?>, TemplateNodeEvaluator<?>> evaluators = new HashMap<>();
 	private final Map<String, ExpressionFormBinding> expressionForms = new java.util.LinkedHashMap<>();
 	private final Map<String, DirectiveFormDefinition> directiveForms = new java.util.LinkedHashMap<>();
