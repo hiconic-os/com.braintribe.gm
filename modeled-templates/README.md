@@ -1,6 +1,6 @@
-# Modeled Templates
+# PlateScript (modeled-templates)
 
-Ein reflektiertes, completion-getriebenes Templatesystem auf Basis des Hiconic/GM-Exo-Typsystems. Syntax wird nicht in einen separaten, untypisierten AST übersetzt, sondern erzeugt modellierte Entities, ValueDescriptoren und TemplateNodes. Reflection, Metadata und Experten liefern Parsing, Completion, Validierung und Evaluation.
+PlateScript ist die Sprache unabhängig davon, ob Java oder TypeScript sie parst und auswertet. `modeled-templates` ist die Java-Implementierung auf Basis des Hiconic/GM-Exo-Typsystems. Syntax wird nicht in einen separaten, untypisierten AST übersetzt, sondern erzeugt modellierte Entities, ValueDescriptoren und TemplateNodes. Reflection, Metadata und Experten liefern Parsing, Completion, Validierung und Evaluation.
 
 ## Wiedereinstieg
 

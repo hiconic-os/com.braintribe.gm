@@ -1171,10 +1171,16 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 					+ "' is a member function in the modern syntax; call it on the collection"));
 		String formName = TemplateTypeNameResolver.toLowerKebabCase(call.name());
 		StringBuilder formSource = new StringBuilder("(").append(formName);
-		for (ParsedArgument argument : call.arguments()) {
+		for (int index = 0; index < call.arguments().size(); index++) {
+			ParsedArgument argument = call.arguments().get(index);
 			formSource.append(' ');
 			if (argument.name() != null) formSource.append(argument.name()).append(": ");
-			formSource.append(argument.source());
+			// The body of map is one expression even when it contains infix operators.
+			// Keep it grouped before the modeled form tokenizes its operands.
+			if ("map".equals(formName) && index == call.arguments().size() - 1 && call.arguments().size() >= 3)
+				formSource.append('(').append(argument.source()).append(')');
+			else
+				formSource.append(argument.source());
 		}
 		Maybe<ParsedValueExpression> form = expressionForms.resolve(formName, formSource.append(')').toString());
 		if (form != null) return form;

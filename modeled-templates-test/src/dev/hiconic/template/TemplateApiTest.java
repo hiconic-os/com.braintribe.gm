@@ -640,6 +640,14 @@ public class TemplateApiTest {
 	}
 
 	@Test
+	public void modernMapKeepsItsBodyAsOneExpression() {
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
+		var mapped = factory.parse("<p>${map(list<integer>[1, 2], item, item + 1).size()}</p>");
+		assertTrue(mapped.isSatisfied() ? "" : mapped.whyUnsatisfied().stringify(), mapped.isSatisfied());
+		assertEquals("<p>2</p>", mapped.get().evaluateToString("ignored"));
+	}
+
+	@Test
 	public void switchExpressionSelectsOneTypedBranch() {
 		var factory = TemplateFactories.text().withRoot(String.class);
 		Maybe<Template<String>> byCase = factory.parse(
