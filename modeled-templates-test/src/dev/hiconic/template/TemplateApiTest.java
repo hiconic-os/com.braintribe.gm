@@ -55,6 +55,23 @@ import dev.hiconic.template.test.model.TemporalTestInput;
 
 public class TemplateApiTest {
 	@Test
+	public void declaredFunctionsUseTheModernControlFlowInJava() {
+		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
+		var cases = java.util.Map.of(
+				"function run(value: integer): integer { let sum = value; sum = sum + 2; sum; }", "5",
+				"function run(value: integer): integer { let sum = 0; for (const item of list<integer>[1 2 3]) { sum = sum + item; }; sum; }", "6",
+				"function run(value: integer): string { let result = \"\"; if (value > 0) { result = \"positive\"; } else { result = \"other\"; }; result; }", "positive",
+				"function run(value: integer): integer { let n = 0; while (n < value) { n = n + 1; }; n; }", "3",
+				"function run(value: integer): integer { let n = 0; repeat (value) { n = n + 1; }; n; }", "3",
+				"function run(value: integer): string { let result = \"\"; switch (value) { case 1: result = \"one\"; case 3: result = \"three\"; default: result = \"other\"; }; result; }", "three");
+		for (var entry : cases.entrySet()) {
+			var parsed = modern.parse("%{ " + entry.getKey() + " }${run(3)}");
+			assertTrue(parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify(), parsed.isSatisfied());
+			assertEquals(entry.getValue(), parsed.get().evaluateToString("ignored"));
+		}
+	}
+
+	@Test
 	public void plateScriptDeclarationsBindVirtualFunctionsMembersAndOperators() {
 		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
 		var function = modern.parse("%{ function greet(name: string): string { name + \"!\"; } }${greet(\"Ada\")}");

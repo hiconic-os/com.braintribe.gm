@@ -43,6 +43,8 @@ final class ModernExpressionSyntax {
 					+ " " + value(binding.group(4)) + ")";
 		String control = control(source);
 		if (control != null) return control;
+		// Assignment owns its complete right-hand expression; lower operators only after resolving the target.
+		if (assignment(source)) return null;
 		int question = topLevel(source, "?", false);
 		if (question > 0) {
 			int colon = pairedColon(source, question + 1);
