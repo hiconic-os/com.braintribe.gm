@@ -9,12 +9,21 @@ import com.braintribe.model.generic.reflection.EntityType;
 import dev.hiconic.template.api.TemplateEvaluationContext;
 import dev.hiconic.template.api.TemplateSyntaxDialect;
 import dev.hiconic.template.impl.parser.StandardTemplateApiResolver;
+import dev.hiconic.template.model.core.TemplateNode;
 
-/** A compiled PlateScript expression with a modeled invocation as its input. */
+/** A modeled PlateScript body with a modeled invocation as its input. */
 final class PlateScriptBody {
-	private final Object expression;
+	private final Object content;
 
-	PlateScriptBody(ConfigurableTemplateExpertRegistry registry, EntityType<?> invocationType, String source) {
+	private PlateScriptBody(Object content) {
+		this.content = java.util.Objects.requireNonNull(content, "content");
+	}
+
+	static PlateScriptBody modeled(Object content) {
+		return new PlateScriptBody(content);
+	}
+
+	static PlateScriptBody parse(ConfigurableTemplateExpertRegistry registry, EntityType<?> invocationType, String source) {
 		if (source == null || source.isBlank())
 			throw new IllegalArgumentException("PlateScript source must not be blank");
 		var resolver = new StandardTemplateApiResolver(registry, invocationType, "input", null);
@@ -22,7 +31,7 @@ final class PlateScriptBody {
 		var parsed = resolver.resolveValue(source, null);
 		if (parsed.isUnsatisfied())
 			throw new IllegalArgumentException("Invalid PlateScript body: " + parsed.whyUnsatisfied().stringify());
-		expression = parsed.get().value();
+		return modeled(parsed.get().value());
 	}
 
 	Object evaluate(TemplateEvaluationContext context, Object invocation) {
@@ -33,7 +42,10 @@ final class PlateScriptBody {
 		for (var property : source.entityType().getProperties())
 			property.set(arguments, TemplateValues.evaluate(context, property.get(source)));
 		var result = new AtomicReference<Object>();
-		context.withVariables(Map.of("input", arguments), () -> result.set(TemplateValues.evaluate(context, expression)));
+		context.withVariables(Map.of("input", arguments), () -> {
+			if (content instanceof TemplateNode node) context.evaluate(node);
+			else result.set(TemplateValues.evaluate(context, content));
+		});
 		return result.get();
 	}
 }

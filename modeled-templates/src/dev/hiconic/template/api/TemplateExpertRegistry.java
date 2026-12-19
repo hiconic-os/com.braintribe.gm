@@ -37,10 +37,18 @@ public interface TemplateExpertRegistry {
 	default <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, String source) {
 		throw new UnsupportedOperationException("PlateScript functions are not supported by this registry");
 	}
+	/** Registers an already modeled value expression; parsing is the caller's responsibility. */
+	default <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, Object content) {
+		throw new UnsupportedOperationException("Modeled PlateScript functions are not supported by this registry");
+	}
 
 	/** Registers a modeled instruction implemented by a PlateScript expression. */
 	default <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, String source) {
 		throw new UnsupportedOperationException("PlateScript instructions are not supported by this registry");
+	}
+	/** Registers an already modeled expression or template node as an instruction body. */
+	default <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, Object content) {
+		throw new UnsupportedOperationException("Modeled PlateScript instructions are not supported by this registry");
 	}
 
 	/**

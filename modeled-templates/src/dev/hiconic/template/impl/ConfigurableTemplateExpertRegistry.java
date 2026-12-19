@@ -34,21 +34,43 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 	public <C extends dev.hiconic.template.model.core.vd.MemberCall> void registerMemberFunction(
 			EntityType<C> invocationType, MemberFunctionDefinition definition) {
 		Objects.requireNonNull(definition, "definition");
-		PlateScriptBody body = new PlateScriptBody(this, invocationType, definition.getSource());
+		if (definition.getContent() instanceof TemplateNode)
+			throw new IllegalArgumentException("Member function content must be a value, not a TemplateNode");
+		PlateScriptBody body = definition.getContent() != null
+				? PlateScriptBody.modeled(definition.getContent())
+				: PlateScriptBody.parse(this, invocationType, definition.getSource());
 		registerMemberFunction(invocationType, definition,
 				(context, invocation) -> com.braintribe.gm.model.reason.Maybe.complete(body.evaluate(context, invocation)));
 	}
 
 	@Override
 	public <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, String source) {
-		PlateScriptBody body = new PlateScriptBody(this, invocationType, source);
+		registerPlateScriptFunctionBody(invocationType, PlateScriptBody.parse(this, invocationType, source));
+	}
+
+	@Override
+	public <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, Object content) {
+		if (content instanceof TemplateNode)
+			throw new IllegalArgumentException("Function content must be a value, not a TemplateNode");
+		registerPlateScriptFunctionBody(invocationType, PlateScriptBody.modeled(content));
+	}
+
+	private <V extends ValueDescriptor> void registerPlateScriptFunctionBody(EntityType<V> invocationType, PlateScriptBody body) {
 		registerVdEvaluator(invocationType,
 				(context, invocation) -> com.braintribe.gm.model.reason.Maybe.complete(body.evaluate(context, invocation)));
 	}
 
 	@Override
 	public <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, String source) {
-		PlateScriptBody body = new PlateScriptBody(this, invocationType, source);
+		registerPlateScriptInstructionBody(invocationType, PlateScriptBody.parse(this, invocationType, source));
+	}
+
+	@Override
+	public <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, Object content) {
+		registerPlateScriptInstructionBody(invocationType, PlateScriptBody.modeled(content));
+	}
+
+	private <N extends TemplateNode> void registerPlateScriptInstructionBody(EntityType<N> invocationType, PlateScriptBody body) {
 		registerEvaluator(invocationType, (context, invocation) -> body.evaluate(context, invocation));
 	}
 	private final Map<EntityType<?>, TemplateNodeEvaluator<?>> evaluators = new HashMap<>();

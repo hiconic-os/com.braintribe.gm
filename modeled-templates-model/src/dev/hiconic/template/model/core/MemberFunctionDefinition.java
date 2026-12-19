@@ -39,4 +39,7 @@ public interface MemberFunctionDefinition extends GenericEntity {
 	/** PlateScript expression evaluated with the modeled invocation bound as {@code input}. */
 	String getSource();
 	void setSource(String source);
+	/** Already resolved PlateScript value model; takes precedence over {@code source}. */
+	Object getContent();
+	void setContent(Object content);
 }

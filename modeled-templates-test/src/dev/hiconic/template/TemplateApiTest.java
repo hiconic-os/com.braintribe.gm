@@ -55,6 +55,31 @@ import dev.hiconic.template.test.model.TemporalTestInput;
 
 public class TemplateApiTest {
 	@Test
+	public void modeledBodiesBypassSourceParsingForFunctionsAndTemplateInstructions() {
+		var registry = new dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry();
+		dev.hiconic.template.impl.StandardTemplateExperts.register(registry);
+		var resolver = new dev.hiconic.template.impl.parser.StandardTemplateApiResolver(registry,
+				dev.hiconic.template.test.model.TestCompletedDescriptor.T, "input", null);
+		resolver.setSyntaxDialect(TemplateSyntaxDialect.MODERN);
+		var content = resolver.resolveValue("input.value", null).get().value();
+		registry.registerPlateScriptFunction(dev.hiconic.template.test.model.TestCompletedDescriptor.T, content);
+		var node = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.withRoot(dev.hiconic.template.test.model.TestBlockInstruction.T)
+				.parse("${input.condition ? \"yes\" : \"no\"}").get().rootNode();
+		registry.registerPlateScriptInstruction(dev.hiconic.template.test.model.TestBlockInstruction.T, node);
+		var output = new java.io.ByteArrayOutputStream();
+		var context = new dev.hiconic.template.impl.RuntimeTemplateEvaluationContext(registry, output,
+				StandardCharsets.UTF_8, true);
+		var function = dev.hiconic.template.test.model.TestCompletedDescriptor.T.create();
+		function.setValue("Ada");
+		assertEquals("Ada", context.evaluate(function));
+		var instruction = dev.hiconic.template.test.model.TestBlockInstruction.T.create();
+		instruction.setCondition(true);
+		context.evaluate(instruction);
+		assertEquals("yes", output.toString(StandardCharsets.UTF_8));
+	}
+
+	@Test
 	public void plateScriptBodiesCanImplementModeledFunctionsAndInstructions() {
 		var registry = new dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry();
 		dev.hiconic.template.impl.StandardTemplateExperts.register(registry);
@@ -276,7 +301,12 @@ public class TemplateApiTest {
 					definition.setResultType(dev.hiconic.template.api.MemberFunctionTypes.exact("string"));
 					definition.setParameters(java.util.List.of());
 					definition.setReceiverProperty("receiver");
-					definition.setSource("\"person:\" + input.receiver.name");
+					definition.setSource("invalid source that must not be parsed");
+					var bodyResolver = new dev.hiconic.template.impl.parser.StandardTemplateApiResolver(
+							(dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry) registry,
+							TestPersonMemberName.T, "input", null);
+					bodyResolver.setSyntaxDialect(TemplateSyntaxDialect.MODERN);
+					definition.setContent(bodyResolver.resolveValue("\"person:\" + input.receiver.name", null).get().value());
 					registry.registerMemberFunction(TestPersonMemberName.T, definition);
 					var read = dev.hiconic.template.model.core.MemberFunctionDefinition.T.create();
 					read.setFunctionId("test.person.index.read"); read.setName("get"); read.setOperator("[]");
