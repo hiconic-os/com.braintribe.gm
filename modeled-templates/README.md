@@ -29,6 +29,23 @@ Blockmarker sind die wichtige Ausnahme:
 
 Damit bleibt die Template-Syntax stromartig und HTML-nah. Der Blockinhalt muss nicht als `block: { ... }` in ein Entity-Literal gezwängt werden, während die semantischen Teile weiterhin sauber als GM-Modellgraph entstehen.
 
+## PlateScript-Funktionen
+
+Im modernen Dialekt definiert `function` eine Funktion in einem Sprachblock. Die Parameter bilden eine virtuelle `RuntimeTypeSpecification`; es wird keine Java-Klasse pro Funktion generiert. Der letzte Ausdruck des Bodys ist der Rückgabewert. Eine Definition in `%{...}` steht nachfolgenden Template-Ausdrücken zur Verfügung; eine Definition in einem inneren Sprachblock bleibt dort lokal.
+
+```platescript
+%{ function greet(name: string): string { "Hallo " + name; } }
+${greet(input.name)}
+
+%{ function decorate(this: string, suffix: string): string { this + suffix; } }
+${input.name.decorate("!")}
+
+%{ operator +(this: integer, other: integer): integer { this * other; } }
+${2 + 3}
+```
+
+`this` ist der typisierte Empfänger einer Memberfunktion. `operator` verbindet dieselbe Art Definition mit einem vorhandenen binären Operatorsymbol oder mit dem lesenden Indexoperator `[]`. Die vorhandenen Prioritätsregeln bleiben für Operatoren maßgeblich. Eine explizite Rückgabetypangabe ist derzeit erforderlich.
+
 ## Whitespace-Kurzfassung
 
 Whitespace ist modellierte Directive-Semantik, kein spätes Pretty-Printing:

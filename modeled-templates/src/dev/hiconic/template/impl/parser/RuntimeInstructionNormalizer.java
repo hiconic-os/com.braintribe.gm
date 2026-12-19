@@ -45,8 +45,19 @@ public class RuntimeInstructionNormalizer {
 	public Maybe<InvokeInstruction> normalize(DeclareInstruction declaration, List<ParsedArgument> parsedArguments) {
 		if (declaration.getArgumentType() == null)
 			return error("Instruction declaration has not been completed: " + declaration.getName());
+		Maybe<RuntimeArguments> normalized = normalizeArguments(declaration.getArgumentType(),
+				declaration.getName().getName(), parsedArguments);
+		if (normalized.isUnsatisfied()) return Maybe.empty(normalized.whyUnsatisfied());
+		InvokeInstruction invocation = InvokeInstruction.T.create();
+		invocation.setName(declaration.getName().getName());
+		invocation.setDeclaration(declaration);
+		invocation.setArguments(normalized.get());
+		invocation.setBody(declaration.getBlock());
+		return Maybe.complete(invocation);
+	}
 
-		RuntimeTypeSpecification type = declaration.getArgumentType();
+	public Maybe<RuntimeArguments> normalizeArguments(RuntimeTypeSpecification type, String name,
+			List<ParsedArgument> parsedArguments) {
 		Map<String, RuntimePropertySpecification> byName = new LinkedHashMap<>();
 		List<RuntimePropertySpecification> positional = type.getProperties().stream()
 				.filter(property -> property.getPositionalIndex() != null)
@@ -67,16 +78,15 @@ public class RuntimeInstructionNormalizer {
 			RuntimePropertySpecification property;
 			if (parsed.name() == null) {
 				if (namedSeen)
-					return error("Positional argument follows a named argument for instruction "
-							+ declaration.getName());
+					return error("Positional argument follows a named argument for " + name);
 				if (positionalIndex >= positional.size())
-					return error("Too many positional arguments for instruction " + declaration.getName());
+					return error("Too many positional arguments for " + name);
 				property = positional.get(positionalIndex++);
 			} else {
 				namedSeen = true;
 				property = byName.get(parsed.name());
 				if (property == null)
-					return error("Unknown argument '" + parsed.name() + "' for instruction " + declaration.getName());
+					return error("Unknown argument '" + parsed.name() + "' for " + name);
 			}
 
 			if (!supplied.add(property.getName()))
@@ -143,15 +153,8 @@ public class RuntimeInstructionNormalizer {
 
 		for (RuntimePropertySpecification property : type.getProperties())
 			if (property.getRequired() && !supplied.contains(property.getName()))
-				return error("Missing argument '" + property.getName() + "' for instruction "
-						+ declaration.getName());
-
-		InvokeInstruction invocation = InvokeInstruction.T.create();
-		invocation.setName(declaration.getName().getName());
-		invocation.setDeclaration(declaration);
-		invocation.setArguments(arguments);
-		invocation.setBody(declaration.getBlock());
-		return Maybe.complete(invocation);
+				return error("Missing argument '" + property.getName() + "' for " + name);
+		return Maybe.complete(arguments);
 	}
 
 	private static boolean isLinearCollectionLiteral(String source) {
@@ -166,7 +169,7 @@ public class RuntimeInstructionNormalizer {
 				: new PlainList<>((com.braintribe.model.generic.reflection.ListType) type);
 	}
 
-	private Maybe<InvokeInstruction> error(String message) {
+	private <T> Maybe<T> error(String message) {
 		return Maybe.empty(ParseError.create(message));
 	}
 

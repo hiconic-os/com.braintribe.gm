@@ -30,6 +30,8 @@ final class ModernExpressionSyntax {
 	static String lower(String expression) {
 		String source = expression.trim();
 		if (source.isEmpty()) return null;
+		if (source.startsWith("function ") || source.startsWith("operator "))
+			return "(" + source + ")";
 		// Angle brackets in typed collection literals belong to the type, not to comparisons.
 		if (source.startsWith("list<") || source.startsWith("set<") || source.startsWith("map<")) return null;
 		if (source.startsWith("{") && matching(source, 0, '{', '}') == source.length() - 1)
@@ -89,6 +91,8 @@ final class ModernExpressionSyntax {
 
 	private static String value(String source) {
 		String trimmed = source.trim();
+		if (trimmed.startsWith("function ") || trimmed.startsWith("operator "))
+			return "(" + trimmed + ")";
 		if (assignment(trimmed)) return "(" + trimmed + ")";
 		// A structured value is resolved from its expected model type by the semantic parser.
 		if (trimmed.startsWith("{") && (trimmed.equals("{}") || trimmed.matches("(?s)^\\{\\s*(?:[A-Za-z_][A-Za-z0-9_]*|\"[^\"]+\"|'[^']+')\\s*:.*")))

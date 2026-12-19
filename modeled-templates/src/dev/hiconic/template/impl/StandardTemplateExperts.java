@@ -268,6 +268,10 @@ public final class StandardTemplateExperts {
 	}
 
 	private static void registerValueDescriptors(TemplateExpertRegistry registry) {
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.decl.FunctionDefinition.T,
+				new dev.hiconic.template.impl.vd.FunctionDefinitionEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.InvokeFunction.T,
+				new dev.hiconic.template.impl.vd.InvokeFunctionEvaluator());
 		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.ExpressionBlock.T,
 				new dev.hiconic.template.impl.vd.ExpressionBlockEvaluator());
 		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.Bind.T,

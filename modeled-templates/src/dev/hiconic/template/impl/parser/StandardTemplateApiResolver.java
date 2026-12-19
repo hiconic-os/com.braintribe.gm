@@ -40,6 +40,8 @@ import dev.hiconic.template.api.Template;
 import dev.hiconic.template.api.TemplateParserResolver;
 import dev.hiconic.template.api.ValidationContext;
 import dev.hiconic.template.api.VdEvaluator;
+import dev.hiconic.template.api.OperatorForm;
+import dev.hiconic.template.api.StandardOperatorForms;
 import dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry;
 import dev.hiconic.template.impl.node.DeclareInstructionEvaluator;
 import dev.hiconic.template.model.core.OutputNode;
@@ -79,8 +81,11 @@ import dev.hiconic.template.model.core.path.ListIndexAccess;
 import dev.hiconic.template.model.core.path.MapKeyAccess;
 import dev.hiconic.template.model.core.TemplateNode;
 import dev.hiconic.template.model.core.decl.DeclareInstruction;
+import dev.hiconic.template.model.core.decl.FunctionDefinition;
+import dev.hiconic.template.model.core.decl.RuntimeArguments;
 import dev.hiconic.template.model.core.decl.RuntimePropertySpecification;
 import dev.hiconic.template.model.core.decl.RuntimeTypeSpecification;
+import dev.hiconic.template.model.core.vd.InvokeFunction;
 import dev.hiconic.template.model.core.decl.VariableDefinition;
 import dev.hiconic.template.model.core.decl.Var;
 import dev.hiconic.template.model.core.instr.ForEach;
@@ -138,6 +143,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	private final ReflectedInstructionNormalizer reflectedInstructionNormalizer =
 			new ReflectedInstructionNormalizer(this::resolveExpectedValue, this::recordArgumentType, this::expectedArgumentType);
 	private final TemplateDeclarationScope declarationScope = new TemplateDeclarationScope();
+	private final Deque<Map<String, List<FunctionDefinition>>> functionScopes = new ArrayDeque<>();
 	final TemplateSymbolTable symbols = new TemplateSymbolTable();
 	private final RuntimeInstructionNormalizer runtimeInstructionNormalizer = new RuntimeInstructionNormalizer(this, this::resolveExpectedValue);
 	private final TemplateInstructionCallResolver instructionCallResolver =
@@ -193,6 +199,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		this.literalParser = inputCmdResolver == null ? new StandardLiteralParser() : new StandardLiteralParser(inputCmdResolver);
 		this.outputParser = new StandardOutputExpressionParser(registry, this);
 		this.validationScope = new TemplateValidationScope(Map.of(rootVariable, rootType));
+		functionScopes.push(new LinkedHashMap<>());
 		this.completer = new ExpertModelCompleter(registry);
 		this.constraintValidator = new MetadataConstraintValidator(inputCmdResolver, expertCmdResolver);
 		this.inputTypeNameResolver = inputCmdResolver == null ? null : new TemplateTypeNameResolver(inputCmdResolver);
@@ -946,6 +953,16 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		if (open < 1 || bracketEnd(source, open + 1) != source.length() - 1) return null;
 		Maybe<ParsedValueExpression> receiver = resolveValueExpression(source.substring(0, open), false);
 		if (receiver.isUnsatisfied()) return receiver;
+		for (Map<String, List<FunctionDefinition>> scope : functionScopes)
+			for (List<FunctionDefinition> definitions : scope.values())
+				for (FunctionDefinition definition : definitions) {
+					if (!"[]".equals(definition.getOperator())) continue;
+					GenericModelType expected = resolveType(definition.getReceiverType());
+					if (expected == null || !expected.isAssignableFrom(receiver.get().type())) continue;
+					return invokeDeclaredFunction(definition, List.of(
+							new ParsedArgument(null, receiver.get().value(), receiver.get().type()),
+							new ParsedArgument(null, source.substring(open + 1, source.length() - 1))));
+				}
 		List<MemberFunctionBinding> candidates = registry.memberFunctions().stream()
 				.filter(binding -> "[]".equals(binding.definition().getOperator()))
 				.filter(binding -> MemberFunctionTypes.bind(binding.definition().getReceiverType(), receiver.get().type()) != null)
@@ -1028,6 +1045,8 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
 		Maybe<ParsedValueExpression> receiver = resolveValueExpression(source.substring(0, dot), false);
 		if (receiver.isUnsatisfied()) return receiver;
+		Maybe<ParsedValueExpression> declared = resolveDeclaredFunction(call.get(), receiver.get(), false);
+		if (declared != null) return declared;
 		List<MemberFunctionBinding> candidates = registry.memberFunctions().stream()
 				.filter(binding -> binding.definition().getName().equals(call.get().name()))
 				.filter(binding -> MemberFunctionTypes.bind(binding.definition().getReceiverType(), receiver.get().type()) != null)
@@ -1141,6 +1160,8 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	}
 
 	private Maybe<ParsedValueExpression> resolveModernCall(ModernCall call) {
+		Maybe<ParsedValueExpression> declared = resolveDeclaredFunction(call, null, true);
+		if (declared != null) return declared;
 		if ("if".equals(call.name()))
 			return Maybe.empty(ParseError.create("if is a statement; use condition ? then : else for a value"));
 		if ("set".equals(call.name()))
@@ -1162,6 +1183,163 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		Maybe<? extends ValueDescriptor> normalized = reflectedEntityNormalizer.normalize(type.get(), call.arguments());
 		if (normalized.isUnsatisfied()) return Maybe.empty(normalized.whyUnsatisfied());
 		return completeModernDescriptor(normalized.get());
+	}
+
+	void enterFunctionScope() { functionScopes.push(new LinkedHashMap<>()); }
+
+	void exitFunctionScope() {
+		if (functionScopes.size() == 1) throw new IllegalStateException("Cannot exit root function scope");
+		functionScopes.pop();
+	}
+
+	Maybe<ParsedValueExpression> declareFunction(String source, boolean templateRoot) {
+		if (!source.startsWith("(") || !source.endsWith(")"))
+			return Maybe.empty(ParseError.create("Malformed function declaration"));
+		String text = source.substring(1, source.length() - 1).trim();
+		boolean operator = text.startsWith("operator ");
+		String keyword = operator ? "operator" : "function";
+		if (!text.startsWith(keyword + " "))
+			return Maybe.empty(ParseError.create("Expected " + keyword + " declaration"));
+		int open = text.indexOf('(', keyword.length());
+		if (open < 0) return Maybe.empty(ParseError.create("Missing parameter list in " + keyword));
+		String declaredName = text.substring(keyword.length(), open).trim();
+		if (!operator && !declaredName.matches("[A-Za-z_][A-Za-z0-9_]*"))
+			return Maybe.empty(ParseError.create("Invalid function name: " + declaredName));
+		OperatorForm operatorForm = null;
+		if (operator) {
+			operatorForm = StandardOperatorForms.bySymbol(declaredName, OperatorForm.Arity.BINARY);
+			if (!"[]".equals(declaredName) && (operatorForm == null || operatorForm.lowering() != OperatorForm.Lowering.DIRECT))
+				return Maybe.empty(ParseError.create("Unsupported user-defined operator: " + declaredName));
+		}
+		String name = operator ? "[]".equals(declaredName) ? "get" : operatorForm.function() : declaredName;
+		int close = matchingDelimiter(text, open, '(', ')');
+		if (close < 0) return Maybe.empty(ParseError.create("Unterminated parameter list in " + keyword));
+		Maybe<List<ParsedArgument>> parsedParameters = parseModernArguments(text, open + 1, close);
+		if (parsedParameters.isUnsatisfied()) return Maybe.empty(parsedParameters.whyUnsatisfied());
+		String tail = text.substring(close + 1).trim();
+		if (!tail.startsWith(":"))
+			return Maybe.empty(ParseError.create("Function " + declaredName + " needs an explicit result type"));
+		int bodyOpen = tail.indexOf('{');
+		if (bodyOpen < 0 || matchingDelimiter(tail, bodyOpen, '{', '}') != tail.length() - 1)
+			return Maybe.empty(ParseError.create("Function " + declaredName + " needs a braced body"));
+		GenericModelType resultType;
+		try { resultType = resolveLiteralType(tail.substring(1, bodyOpen).trim()); }
+		catch (IllegalArgumentException e) { return Maybe.empty(ParseError.create(e.getMessage())); }
+		RuntimeTypeSpecification signature = RuntimeTypeSpecification.T.create();
+		signature.setName(name);
+		List<RuntimePropertySpecification> parameters = new ArrayList<>();
+		int index = 0;
+		for (ParsedArgument parameter : parsedParameters.get()) {
+			if (parameter.name() == null || !parameter.name().matches("[A-Za-z_][A-Za-z0-9_]*"))
+				return Maybe.empty(ParseError.create("Parameter needs a name and a type in " + declaredName));
+			GenericModelType type;
+			try { type = resolveLiteralType(parameter.source()); }
+			catch (IllegalArgumentException e) { return Maybe.empty(ParseError.create(e.getMessage())); }
+			RuntimePropertySpecification property = RuntimePropertySpecification.T.create();
+			property.setName(parameter.name());
+			property.setTypeSignature(type.getTypeSignature());
+			property.setPositionalIndex(index++);
+			property.setRequired(true);
+			parameters.add(property);
+		}
+		signature.setProperties(parameters);
+		if (operator && (parameters.size() != 2 || !"this".equals(parameters.getFirst().getName())))
+			return Maybe.empty(ParseError.create("Operator " + declaredName + " needs (this: Type, other: Type)"));
+		FunctionDefinition definition = FunctionDefinition.T.create();
+		definition.setName(name);
+		definition.setArgumentType(signature);
+		definition.setResultType(resultType.getTypeSignature());
+		definition.setTypeSignature(Neutral.T.getTypeSignature());
+		if (!parameters.isEmpty() && "this".equals(parameters.getFirst().getName()))
+			definition.setReceiverType(parameters.getFirst().getTypeSignature());
+		if (operator) definition.setOperator(declaredName);
+		Map<String, List<FunctionDefinition>> scope = templateRoot ? functionScopes.getLast() : functionScopes.peek();
+		List<FunctionDefinition> overloads = scope.computeIfAbsent(name, ignored -> new ArrayList<>());
+		for (FunctionDefinition other : overloads)
+			if (java.util.Objects.equals(other.getReceiverType(), definition.getReceiverType()))
+				return Maybe.empty(ParseError.create("Function already declared in this scope: " + declaredName));
+		overloads.add(definition);
+		validationScope.enter();
+		enterFunctionScope();
+		try {
+			for (RuntimePropertySpecification parameter : parameters) {
+				Maybe<GenericModelType> declared = validationScope.declare(parameter.getName(),
+						resolveType(parameter.getTypeSignature()));
+				if (declared.isUnsatisfied()) return Maybe.empty(declared.whyUnsatisfied());
+			}
+			Maybe<ParsedValueExpression> body = resolveValueExpression(tail.substring(bodyOpen), false);
+			if (body.isUnsatisfied()) return body;
+			if (!resultType.isAssignableFrom(body.get().type()))
+				return Maybe.empty(ParseError.create("Function " + declaredName + " returns "
+						+ body.get().type().getTypeSignature() + ", expected " + resultType.getTypeSignature()));
+			if (body.get().value() instanceof ValueDescriptor descriptor)
+				FunctionDefinition.body.property().setVdDirect(definition, descriptor);
+			else definition.setBody(body.get().value());
+		} finally {
+			exitFunctionScope();
+			validationScope.exit();
+		}
+		descriptorTypes.put(definition, Neutral.T);
+		return Maybe.complete(new ParsedValueExpression(definition, Neutral.T));
+	}
+
+	private Maybe<ParsedValueExpression> resolveDeclaredFunction(ModernCall call,
+			ParsedValueExpression receiver, boolean globalCall) {
+		List<FunctionDefinition> candidates = new ArrayList<>();
+		for (Map<String, List<FunctionDefinition>> scope : functionScopes) {
+			List<FunctionDefinition> found = scope.get(call.name());
+			if (found != null) candidates.addAll(found);
+		}
+		if (candidates.isEmpty()) return null;
+		ParsedValueExpression actualReceiver = receiver;
+		if (actualReceiver == null && globalCall && !call.arguments().isEmpty()
+				&& candidates.stream().anyMatch(definition -> definition.getOperator() != null)) {
+			Maybe<ParsedValueExpression> first = resolveValueExpression(call.arguments().getFirst().source(), false);
+			if (first.isUnsatisfied()) return first;
+			actualReceiver = first.get();
+		}
+		List<FunctionDefinition> matching = new ArrayList<>();
+		for (FunctionDefinition definition : candidates) {
+			if (receiver == null && definition.getReceiverType() == null) matching.add(definition);
+			else if (actualReceiver != null && definition.getReceiverType() != null
+					&& (receiver != null || definition.getOperator() != null)) {
+				GenericModelType expected = resolveType(definition.getReceiverType());
+				if (expected != null && expected.isAssignableFrom(actualReceiver.type())) matching.add(definition);
+			}
+		}
+		if (matching.isEmpty()) return null;
+		if (matching.size() > 1) return Maybe.empty(ParseError.create("Ambiguous function: " + call.name()));
+		FunctionDefinition definition = matching.getFirst();
+		List<ParsedArgument> arguments = new ArrayList<>();
+		if (receiver != null) arguments.add(new ParsedArgument(null, receiver.value(), receiver.type()));
+		arguments.addAll(call.arguments());
+		return invokeDeclaredFunction(definition, arguments);
+	}
+
+	private Maybe<ParsedValueExpression> invokeDeclaredFunction(FunctionDefinition definition,
+			List<ParsedArgument> arguments) {
+		Maybe<RuntimeArguments> normalized = runtimeInstructionNormalizer.normalizeArguments(
+				definition.getArgumentType(), definition.getName(), arguments);
+		if (normalized.isUnsatisfied()) return Maybe.empty(normalized.whyUnsatisfied());
+		InvokeFunction invocation = InvokeFunction.T.create();
+		invocation.setDefinition(definition);
+		invocation.setArguments(normalized.get());
+		GenericModelType type = resolveType(definition.getResultType());
+		invocation.setTypeSignature(type.getTypeSignature());
+		descriptorTypes.put(invocation, type);
+		return Maybe.complete(new ParsedValueExpression(invocation, type));
+	}
+
+	private static int matchingDelimiter(String source, int open, char opening, char closing) {
+		int depth = 0; char quote = 0;
+		for (int i = open; i < source.length(); i++) {
+			char ch = source.charAt(i);
+			if (quote != 0) { if (ch == quote && source.charAt(i - 1) != '\\') quote = 0; continue; }
+			if (ch == '"' || ch == '\'') { quote = ch; continue; }
+			if (ch == opening) depth++;
+			else if (ch == closing && --depth == 0) return i;
+		}
+		return -1;
 	}
 
 	private Maybe<ParsedValueExpression> completeModernDescriptor(ValueDescriptor descriptor) {

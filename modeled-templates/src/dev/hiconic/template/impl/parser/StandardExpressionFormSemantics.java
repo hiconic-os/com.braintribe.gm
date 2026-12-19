@@ -77,6 +77,7 @@ import dev.hiconic.template.model.core.path.ListIndexAccess;
 import dev.hiconic.template.model.core.path.MapKeyAccess;
 import dev.hiconic.template.model.core.TemplateNode;
 import dev.hiconic.template.model.core.decl.DeclareInstruction;
+import dev.hiconic.template.model.core.decl.FunctionDefinition;
 import dev.hiconic.template.model.core.decl.RuntimePropertySpecification;
 import dev.hiconic.template.model.core.decl.RuntimeTypeSpecification;
 import dev.hiconic.template.model.core.decl.VariableDefinition;
@@ -126,10 +127,13 @@ public class StandardExpressionFormSemantics {
 	private final StandardTemplateApiResolver parser;
 	private final Map<String, Form> forms = new LinkedHashMap<>();
 	private final Deque<ExpressionFormDefinition> scopes = new ArrayDeque<>();
+	private boolean rootScript;
 
 	StandardExpressionFormSemantics(StandardTemplateApiResolver parser) {
 		this.parser = parser;
 		register(ExpressionBlock.T, this::resolveExpressionBlock, true, true, false, false, null);
+		registerFunctionForm("function");
+		registerFunctionForm("operator");
 		register(Bind.T, this::resolveBind, false, false, false, false, binding(0, 1, null, "value", "remainder"));
 		ExpressionFormDefinition constant = ExpressionFormDefinition.T.create();
 		constant.setName("const");
@@ -153,6 +157,14 @@ public class StandardExpressionFormSemantics {
 		register(PutValue.T, this::resolveCollectionEdit, false, false, false, false, null);
 		register(RemoveValue.T, this::resolveCollectionEdit, false, false, false, false, null);
 		register(RemoveAtValue.T, this::resolveCollectionEdit, false, false, false, false, null);
+	}
+
+	private void registerFunctionForm(String name) {
+		ExpressionFormDefinition definition = ExpressionFormDefinition.T.create();
+		definition.setName(name);
+		definition.setDescriptorType(FunctionDefinition.T.getTypeSignature());
+		forms.put(name, new Form(definition, source -> parser.declareFunction(source,
+				rootScript && scopes.size() == 1)));
 	}
 
 	private void register(EntityType<? extends ValueDescriptor> type,
@@ -226,7 +238,10 @@ public class StandardExpressionFormSemantics {
 
 	Maybe<ParsedValueExpression> resolveImplicitBlock(String source) {
 		String normalized = source.startsWith("{") ? ModernExpressionSyntax.lower(source) : source;
-		return forms.get("block").expert().apply(normalized);
+		boolean previous = rootScript;
+		rootScript = true;
+		try { return forms.get("block").expert().apply(normalized); }
+		finally { rootScript = previous; }
 	}
 
 	private void enterScope(String name) {
@@ -236,12 +251,14 @@ public class StandardExpressionFormSemantics {
 	private void enterScope(ExpressionFormDefinition definition) {
 		if (!definition.getOpensScope()) throw new IllegalStateException(definition.getName() + " does not open a scope");
 		parser.validationScope.enter();
+		parser.enterFunctionScope();
 		scopes.push(definition);
 	}
 
 	private void exitScope() {
 		scopes.pop();
 		parser.validationScope.exit();
+		parser.exitFunctionScope();
 	}
 
 	private boolean allowsDeclarations() {

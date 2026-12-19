@@ -55,6 +55,35 @@ import dev.hiconic.template.test.model.TemporalTestInput;
 
 public class TemplateApiTest {
 	@Test
+	public void plateScriptDeclarationsBindVirtualFunctionsMembersAndOperators() {
+		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
+		var function = modern.parse("%{ function greet(name: string): string { name + \"!\"; } }${greet(\"Ada\")}");
+		assertTrue(function.isSatisfied() ? "" : function.whyUnsatisfied().stringify(), function.isSatisfied());
+		assertEquals("Ada!", function.get().evaluateToString("ignored"));
+
+		var member = modern.parse("%{ function decorate(this: string, suffix: string): string { this + suffix; } }"
+				+ "${\"Ada\".decorate(\"!\")}");
+		assertTrue(member.isSatisfied() ? "" : member.whyUnsatisfied().stringify(), member.isSatisfied());
+		assertEquals("Ada!", member.get().evaluateToString("ignored"));
+
+		var operator = modern.parse("%{ operator +(this: integer, other: integer): integer { this * other; } }${2 + 3}");
+		assertTrue(operator.isSatisfied() ? "" : operator.whyUnsatisfied().stringify(), operator.isSatisfied());
+		assertEquals("6", operator.get().evaluateToString("ignored"));
+		assertTrue(modern.parse("%{ function greet(name: string): string { name; } }${greet(2)}").isUnsatisfied());
+		var indexed = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(TestPerson.T)
+				.parse("%{ operator [](this: TestPerson, key: string): string { this.name; } }${input[\"name\"]}");
+		assertTrue(indexed.isSatisfied() ? "" : indexed.whyUnsatisfied().stringify(), indexed.isSatisfied());
+		var person = TestPerson.T.create();
+		person.setName("Ada");
+		assertEquals("Ada", indexed.get().evaluateToString(person));
+		var local = modern.parse("${{ function local(name: string): string { name; }; local(\"yes\"); }}");
+		assertTrue(local.isSatisfied() ? "" : local.whyUnsatisfied().stringify(), local.isSatisfied());
+		assertEquals("yes", local.get().evaluateToString("ignored"));
+		assertTrue(modern.parse("${{ function local(name: string): string { name; }; local(\"yes\"); }}${local(\"no\")}")
+				.isUnsatisfied());
+	}
+
+	@Test
 	public void modeledBodiesBypassSourceParsingForFunctionsAndTemplateInstructions() {
 		var registry = new dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry();
 		dev.hiconic.template.impl.StandardTemplateExperts.register(registry);
