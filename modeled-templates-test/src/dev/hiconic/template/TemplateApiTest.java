@@ -1130,11 +1130,23 @@ public class TemplateApiTest {
 		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
 		for (String name : java.util.List.of("htmlEsc", "xmlEsc", "jsonEsc", "cssEsc",
 				"javaStrEsc", "jsStrEsc", "urlEsc", "noEsc")) {
-			var parsed = factory.parse("${" + name + "(input)}");
+			var parsed = factory.parse("${input." + name + "()}");
 			assertTrue(name + ": " + (parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify()), parsed.isSatisfied());
 		}
-		assertEquals("<", factory.parse("${javaStrEsc(input)}").get().evaluateToString("<"));
-		assertEquals("\\u003C", factory.parse("${jsStrEsc(input)}").get().evaluateToString("<"));
+		assertEquals("<", factory.parse("${input.javaStrEsc()}").get().evaluateToString("<"));
+		assertEquals("\\u003C", factory.parse("${input.jsStrEsc()}").get().evaluateToString("<"));
+		var html = TemplateFactories.html().syntaxDialect(TemplateSyntaxDialect.MODERN)
+				.withRoot(String.class).parse("<p>${input.htmlEsc()}</p>");
+		assertTrue(html.isSatisfied() ? "" : html.whyUnsatisfied().stringify(), html.isSatisfied());
+		assertEquals("<p>&lt;Dirk&gt;</p>", html.get().evaluateToString("<Dirk>"));
+	}
+
+	@Test
+	public void rawDateFormattingIsAvailableAsAMember() {
+		var factory = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(Date.class);
+		var parsed = factory.parse("${input.format(\"yyyy-MM-dd\", zone: \"UTC\")}");
+		assertTrue(parsed.isSatisfied() ? "" : parsed.whyUnsatisfied().stringify(), parsed.isSatisfied());
+		assertEquals("2026-07-10", parsed.get().evaluateToString(Date.from(Instant.parse("2026-07-10T00:00:00Z"))));
 	}
 
 	@Test

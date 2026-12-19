@@ -80,7 +80,8 @@ public final class StandardMemberFunctions {
                     "Format a temporal value with an optional pattern; its type determines date, time and zone semantics.",
                     (context, call) -> asObject(new dev.hiconic.template.impl.transform.FormatTemporalConversion().convert(
                             context, (dev.hiconic.temporal.model.TemporalValue) value(context, call, "receiver"),
-                            formatParams((String) value(context, call, "pattern")))), optionalParameter("pattern", STRING));
+                            formatParams((String) value(context, call, "pattern"), (String) value(context, call, "locale")))),
+                    optionalParameter("pattern", STRING), optionalParameter("locale", STRING));
             if (temporalType == dev.hiconic.temporal.model.Date.T || temporalType == dev.hiconic.temporal.model.LocalDate.T
                     || temporalType == dev.hiconic.temporal.model.DateTime.T || temporalType == dev.hiconic.temporal.model.LocalDateTime.T) {
                 register(registry, TemporalPlusCalendar.T, "temporal." + id + ".plusCalendar", "plusCalendar",
@@ -103,6 +104,13 @@ public final class StandardMemberFunctions {
                 "Move a date backwards by an exact TimeSpan.",
                 (c, call) -> asObject(TemplateTimeOperations.shift((Date) value(c, call, "receiver"),
                         (TimeSpan) value(c, call, "span"), true)), parameter("span", SPAN));
+        register(registry, DateFormat.T, "date.format", "format", DATE, STRING, null, false,
+                "Format a raw Date with an optional pattern, locale, zone, and temporal shape.",
+                (context, call) -> asObject(new dev.hiconic.template.impl.transform.FormatDateConversion().convert(
+                        context, (Date) value(context, call, "receiver"), dateFormatParams(call, context))),
+                optionalParameter("pattern", STRING), optionalParameter("locale", STRING),
+                optionalParameter("zone", STRING), optionalParameter("zoneId", STRING),
+                optionalParameter("temporal", STRING));
         register(registry, DateDifference.T, "date.difference", "difference", DATE, SPAN, null, false,
                 "Exact time elapsed between two dates.",
                 (c, call) -> asObject(TemplateTimeOperations.difference((Date) value(c, call, "receiver"),
@@ -122,6 +130,39 @@ public final class StandardMemberFunctions {
         register(registry, StringContains.T, "string.contains", "contains", STRING, BOOLEAN, null, false,
                 "Whether the string contains the given text.", (c, call) -> Maybe.complete(((String) value(c, call, "receiver"))
                         .contains((String) value(c, call, "text"))), parameter("text", STRING));
+        register(registry, StringHtmlEsc.T, "string.htmlEsc", "htmlEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.HtmlOutput.T.getTypeSignature()), null, false,
+                "Escape text for HTML content.", (c, call) -> asObject(new dev.hiconic.template.impl.transform.HtmlEscaper()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.HtmlEsc.T.create())));
+        register(registry, StringXmlEsc.T, "string.xmlEsc", "xmlEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.XmlOutput.T.getTypeSignature()), null, false,
+                "Escape text for XML content.", (c, call) -> asObject(new dev.hiconic.template.impl.transform.XmlEscaper()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.XmlEsc.T.create())));
+        register(registry, StringJsonEsc.T, "string.jsonEsc", "jsonEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.JsonOutput.T.getTypeSignature()), null, false,
+                "Escape text for JSON string content.", (c, call) -> asObject(new dev.hiconic.template.impl.transform.JsonEscaper()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.JsonEsc.T.create())));
+        register(registry, StringCssEsc.T, "string.cssEsc", "cssEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.CssOutput.T.getTypeSignature()), null, false,
+                "Escape text for CSS content.", (c, call) -> asObject(new dev.hiconic.template.impl.transform.CssEscaper()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.CssEsc.T.create())));
+        register(registry, StringJavaStrEsc.T, "string.javaStrEsc", "javaStrEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.JavaLiteralOutput.T.getTypeSignature()), null, false,
+                "Escape a Java string literal's content.", (c, call) -> asObject(new dev.hiconic.template.impl.transform.JavaLiteralEscaper()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.JavaStrEsc.T.create())));
+        register(registry, StringJsStrEsc.T, "string.jsStrEsc", "jsStrEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.JavaScriptOutput.T.getTypeSignature()), null, false,
+                "Escape JavaScript string content.", (c, call) -> asObject(new dev.hiconic.template.impl.transform.JavaScriptEscaper()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.JsStrEsc.T.create())));
+        register(registry, StringUrlEsc.T, "string.urlEsc", "urlEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.UrlComponentOutput.T.getTypeSignature()), null, false,
+                "Encode a URL component.", (c, call) -> asObject(new dev.hiconic.template.impl.transform.UrlComponentEscaper()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.UrlEsc.T.create())));
+        register(registry, StringNoEsc.T, "string.noEsc", "noEsc", STRING,
+                MemberFunctionTypes.exact(dev.hiconic.template.model.core.output.RawOutput.T.getTypeSignature()), null, false,
+                "Emit raw text only when permitted by the template policy.",
+                (c, call) -> asObject(new dev.hiconic.template.impl.transform.NoEscapeConversion()
+                        .convert(c, (String) value(c, call, "receiver"), dev.hiconic.template.model.core.output.NoEsc.T.create())));
         register(registry, NumberAbs.T, "number.abs", "abs", MemberFunctionTypes.number(), MemberFunctionTypes.variable("R"), null, false,
                 "Absolute value of a number.", (c, call) -> {
                     Object number = value(c, call, "receiver");
@@ -136,8 +177,8 @@ public final class StandardMemberFunctions {
                 "Format a number with an optional pattern or the configured default.",
                 (context, call) -> asObject(new dev.hiconic.template.impl.transform.FormatNumberConversion().convert(
                         context, (Number) value(context, call, "receiver"),
-                        numberFormatParams((String) value(context, call, "pattern")))),
-                optionalParameter("pattern", STRING));
+                        numberFormatParams((String) value(context, call, "pattern"), (String) value(context, call, "locale")))),
+                optionalParameter("pattern", STRING), optionalParameter("locale", STRING));
         register(registry, ResourceDataUrl.T, "resource.dataUrl", "dataUrl",
                 MemberFunctionTypes.exact(Resource.T.getTypeSignature()), STRING, null, false,
                 "Encode the resource as a Base64 data URL for an HTML attribute.",
@@ -219,14 +260,23 @@ public final class StandardMemberFunctions {
         return TemplateValues.evaluate(context, descriptor == null ? property.getDirect(call) : descriptor);
     }
 
-    private static dev.hiconic.template.model.core.output.FormatDate formatParams(String pattern) {
+    private static dev.hiconic.template.model.core.output.FormatDate formatParams(String pattern, String locale) {
         var params = dev.hiconic.template.model.core.output.FormatDate.T.create();
         params.setPattern(pattern);
+        params.setLocale(locale);
         return params;
     }
-    private static dev.hiconic.template.model.core.output.FormatNumber numberFormatParams(String pattern) {
+    private static dev.hiconic.template.model.core.output.FormatDate dateFormatParams(DateFormat call, TemplateEvaluationContext context) {
+        var params = formatParams((String) value(context, call, "pattern"), (String) value(context, call, "locale"));
+        params.setZone((String) value(context, call, "zone"));
+        params.setZoneId((String) value(context, call, "zoneId"));
+        params.setTemporal((String) value(context, call, "temporal"));
+        return params;
+    }
+    private static dev.hiconic.template.model.core.output.FormatNumber numberFormatParams(String pattern, String locale) {
         var params = dev.hiconic.template.model.core.output.FormatNumber.T.create();
         params.setPattern(pattern);
+        params.setLocale(locale);
         return params;
     }
     private static Maybe<Object> dataUrl(Resource resource) {

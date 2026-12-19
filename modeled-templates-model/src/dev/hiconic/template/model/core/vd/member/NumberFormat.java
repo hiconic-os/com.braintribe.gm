@@ -11,4 +11,6 @@ public interface NumberFormat extends NumberMemberCall {
 
     String getPattern();
     void setPattern(String pattern);
+    String getLocale();
+    void setLocale(String locale);
 }

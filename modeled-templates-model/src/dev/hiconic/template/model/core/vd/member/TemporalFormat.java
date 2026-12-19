@@ -14,4 +14,6 @@ public interface TemporalFormat extends MemberCall {
     void setReceiver(TemporalValue receiver);
     String getPattern();
     void setPattern(String pattern);
+    String getLocale();
+    void setLocale(String locale);
 }
