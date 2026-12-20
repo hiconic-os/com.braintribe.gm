@@ -145,6 +145,38 @@ public class TemplateApiTest {
 	}
 
 	@Test
+	public void plateScriptImplementationMetadataIsDiscoveredFromExpertModel() {
+		var oracle = new BasicModelOracle(dev.hiconic.template.test.model.TestCompletedDescriptor.T.getModel().getMetaModel());
+		var modeledType = oracle.findEntityTypeOracle(dev.hiconic.template.test.model.TestCompletedDescriptor.T).asGmEntityType();
+		var definition = dev.hiconic.template.model.meta.PlateScriptDefinition.T.create();
+		definition.setSource("input.value");
+		var parserRegistry = new dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry();
+		dev.hiconic.template.impl.StandardTemplateExperts.register(parserRegistry);
+		var parserResolver = new dev.hiconic.template.impl.parser.StandardTemplateApiResolver(parserRegistry,
+				dev.hiconic.template.test.model.TestCompletedDescriptor.T, "input", null);
+		parserResolver.setSyntaxDialect(TemplateSyntaxDialect.MODERN);
+		definition.setContent(parserResolver.resolveValue("input.value", null).get().value());
+		modeledType.getMetaData().add(definition);
+		try {
+			var resolver = CmdResolverImpl.create(oracle).done();
+			var registry = TemplateFactories.text().expertCmdResolver(resolver)
+					.withRoot(dev.hiconic.template.test.model.TestPerson.T).registry();
+			assertNotNull(registry.findVdEvaluator(dev.hiconic.template.test.model.TestCompletedDescriptor.T));
+			assertTrue(registry.plateScriptImplementations().stream().anyMatch(implementation ->
+					implementation.invocationType() == dev.hiconic.template.test.model.TestCompletedDescriptor.T
+							&& "input.value".equals(implementation.source()) && implementation.content() != null));
+			var output = new java.io.ByteArrayOutputStream();
+			var context = new dev.hiconic.template.impl.RuntimeTemplateEvaluationContext(registry, output,
+					StandardCharsets.UTF_8, false);
+			var call = dev.hiconic.template.test.model.TestCompletedDescriptor.T.create();
+			call.setValue("Ada");
+			assertEquals("Ada", context.evaluate(call));
+		} finally {
+			modeledType.getMetaData().remove(definition);
+		}
+	}
+
+	@Test
 	public void temporalPropertiesHaveVisibleTypesAndStableFormattingThroughCalculationsAndPipes() {
 		var resolver = CmdResolverImpl.create(new BasicModelOracle(TemporalTestInput.T.getModel().getMetaModel())).done();
 		var property = TemporalTestInput.T.findProperty("birthday");

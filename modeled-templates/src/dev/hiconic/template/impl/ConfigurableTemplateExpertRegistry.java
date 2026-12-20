@@ -14,6 +14,7 @@ import com.braintribe.model.generic.reflection.GenericModelType;
 import com.braintribe.model.generic.value.ValueDescriptor;
 
 import dev.hiconic.template.api.TemplateExpertRegistry;
+import dev.hiconic.template.api.PlateScriptImplementation;
 import dev.hiconic.template.api.MemberFunctionBinding;
 import dev.hiconic.template.api.MemberFunctionExpert;
 import dev.hiconic.template.model.core.MemberFunctionDefinition;
@@ -46,6 +47,7 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 	@Override
 	public <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, String source) {
 		registerPlateScriptFunctionBody(invocationType, PlateScriptBody.parse(this, invocationType, source));
+		plateScriptImplementations.put(invocationType, new PlateScriptImplementation(invocationType, source, null, false));
 	}
 
 	@Override
@@ -53,6 +55,13 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 		if (content instanceof TemplateNode)
 			throw new IllegalArgumentException("Function content must be a value, not a TemplateNode");
 		registerPlateScriptFunctionBody(invocationType, PlateScriptBody.modeled(content));
+		plateScriptImplementations.put(invocationType, new PlateScriptImplementation(invocationType, null, content, false));
+	}
+
+	/** Evaluate the resolved model locally and retain source for clients that cannot decode that model yet. */
+	public <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, String source, Object content) {
+		registerPlateScriptFunction(invocationType, content);
+		plateScriptImplementations.put(invocationType, new PlateScriptImplementation(invocationType, source, content, false));
 	}
 
 	private <V extends ValueDescriptor> void registerPlateScriptFunctionBody(EntityType<V> invocationType, PlateScriptBody body) {
@@ -63,11 +72,18 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 	@Override
 	public <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, String source) {
 		registerPlateScriptInstructionBody(invocationType, PlateScriptBody.parse(this, invocationType, source));
+		plateScriptImplementations.put(invocationType, new PlateScriptImplementation(invocationType, source, null, true));
 	}
 
 	@Override
 	public <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, Object content) {
 		registerPlateScriptInstructionBody(invocationType, PlateScriptBody.modeled(content));
+		plateScriptImplementations.put(invocationType, new PlateScriptImplementation(invocationType, null, content, true));
+	}
+
+	public <N extends TemplateNode> void registerPlateScriptInstruction(EntityType<N> invocationType, String source, Object content) {
+		registerPlateScriptInstruction(invocationType, content);
+		plateScriptImplementations.put(invocationType, new PlateScriptImplementation(invocationType, source, content, true));
 	}
 
 	private <N extends TemplateNode> void registerPlateScriptInstructionBody(EntityType<N> invocationType, PlateScriptBody body) {
@@ -77,6 +93,7 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 	private final Map<String, ExpressionFormBinding> expressionForms = new java.util.LinkedHashMap<>();
 	private final Map<String, DirectiveFormDefinition> directiveForms = new java.util.LinkedHashMap<>();
 	private final Map<String, MemberFunctionBinding> memberFunctions = new java.util.LinkedHashMap<>();
+	private final Map<EntityType<?>, PlateScriptImplementation> plateScriptImplementations = new java.util.LinkedHashMap<>();
 	private final Map<EntityType<?>, VdEvaluator<?, ?>> vdEvaluators = new HashMap<>();
 	private final Map<EntityType<?>, ScalarEntityParser<?>> scalarParsers = new HashMap<>();
 	private final Map<ConversionKey, ValueConversion<?, ?, ?>> conversions = new HashMap<>();
@@ -91,6 +108,7 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 		expressionForms.putAll(source.expressionForms);
 		directiveForms.putAll(source.directiveForms);
 		memberFunctions.putAll(source.memberFunctions);
+		plateScriptImplementations.putAll(source.plateScriptImplementations);
 		vdEvaluators.putAll(source.vdEvaluators);
 		scalarParsers.putAll(source.scalarParsers);
 		conversions.putAll(source.conversions);
@@ -136,6 +154,8 @@ public class ConfigurableTemplateExpertRegistry implements TemplateExpertRegistr
 
 	@Override
 	public List<DirectiveFormDefinition> directiveForms() { return List.copyOf(directiveForms.values()); }
+	@Override
+	public List<PlateScriptImplementation> plateScriptImplementations() { return List.copyOf(plateScriptImplementations.values()); }
 
 	@Override
 	public <C extends dev.hiconic.template.model.core.vd.MemberCall> void registerMemberFunction(

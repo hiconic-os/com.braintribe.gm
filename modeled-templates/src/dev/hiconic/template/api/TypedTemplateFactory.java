@@ -16,6 +16,8 @@ import com.braintribe.model.generic.reflection.CustomType;
 import com.braintribe.model.generic.reflection.MapType;
 import com.braintribe.model.generic.reflection.Model;
 import com.braintribe.model.generic.reflection.GenericModelType;
+import com.braintribe.model.generic.reflection.EntityType;
+import com.braintribe.model.generic.value.ValueDescriptor;
 import com.braintribe.model.meta.GmMetaModel;
 import com.braintribe.model.processing.meta.cmd.CmdResolver;
 import com.braintribe.model.processing.meta.cmd.CmdResolverImpl;
@@ -28,6 +30,8 @@ import dev.hiconic.template.impl.parser.StandardTemplateParser;
 import dev.hiconic.template.impl.html.HtmlDomTemplate;
 import dev.hiconic.template.model.core.TemplateNode;
 import dev.hiconic.template.model.core.TemplateEvaluationDefaults;
+import dev.hiconic.template.model.core.vd.MemberCall;
+import dev.hiconic.template.model.meta.PlateScriptDefinition;
 
 public final class TypedTemplateFactory<I> {
 	private final TemplateFactory factory;
@@ -63,7 +67,9 @@ public final class TypedTemplateFactory<I> {
 	 * to register its own sink-specific node evaluators (such as the {@code DocumentNode} evaluator).
 	 */
 	public ConfigurableTemplateExpertRegistry registry() {
-		return factory.registry();
+		ConfigurableTemplateExpertRegistry registry = factory.registry();
+		registerModeledImplementations(registry, effectiveExpertCmdResolver());
+		return registry;
 	}
 
 	public Maybe<Template<I>> parse(String source) {
@@ -82,7 +88,7 @@ public final class TypedTemplateFactory<I> {
 	 * exactly as for the string path &mdash; only the front-end source differs.
 	 */
 	public Maybe<Template<I>> parse(TemplateSource source) {
-		ConfigurableTemplateExpertRegistry registry = factory.registry();
+		ConfigurableTemplateExpertRegistry registry = registry();
 		CmdResolver inputCmdResolver = effectiveInputCmdResolver();
 		CmdResolver expertCmdResolver = effectiveExpertCmdResolver();
 		StandardTemplateApiResolver resolver = new StandardTemplateApiResolver(
@@ -171,5 +177,35 @@ public final class TypedTemplateFactory<I> {
 		if (type instanceof CollectionType collectionType)
 			return findModel(collectionType.getCollectionElementType());
 		return null;
+	}
+
+	/** Model metadata supplies portable experts without a per-use-case registration call. */
+	@SuppressWarnings({ "unchecked", "rawtypes" })
+	private static void registerModeledImplementations(ConfigurableTemplateExpertRegistry registry, CmdResolver resolver) {
+		if (resolver == null) return;
+		resolver.getModelOracle().getTypes().onlyEntities().<EntityType<?>>asTypes().forEach(type -> {
+			PlateScriptDefinition definition = resolver.getMetaData().lenient(true).entityType(type)
+					.meta(PlateScriptDefinition.T).exclusive();
+			if (definition == null) return;
+			if (definition.getMember() != null) {
+				if (!MemberCall.T.isAssignableFrom(type))
+					throw new IllegalArgumentException("PlateScript member must use MemberCall: " + type.getTypeSignature());
+				var member = definition.getMember();
+				if (member.getSource() == null || member.getSource().isBlank())
+					throw new IllegalArgumentException("PlateScript member source is missing for " + type.getTypeSignature());
+				registry.registerMemberFunction((EntityType<? extends MemberCall>) type, member);
+			} else if (definition.getSource() == null || definition.getSource().isBlank())
+				throw new IllegalArgumentException("Portable PlateScript source is missing for " + type.getTypeSignature());
+			else if (ValueDescriptor.T.isAssignableFrom(type)) {
+				if (definition.getContent() != null)
+					registry.registerPlateScriptFunction((EntityType<? extends ValueDescriptor>) type, definition.getSource(), definition.getContent());
+				else registry.registerPlateScriptFunction((EntityType<? extends ValueDescriptor>) type, definition.getSource());
+			} else if (TemplateNode.T.isAssignableFrom(type)) {
+				if (definition.getContent() != null)
+					registry.registerPlateScriptInstruction((EntityType<? extends TemplateNode>) type, definition.getSource(), definition.getContent());
+				else registry.registerPlateScriptInstruction((EntityType<? extends TemplateNode>) type, definition.getSource());
+			}
+			else throw new IllegalArgumentException("PlateScript metadata requires an invocation type: " + type.getTypeSignature());
+		});
 	}
 }

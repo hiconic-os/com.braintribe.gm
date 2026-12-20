@@ -32,6 +32,7 @@ public interface TemplateExpertRegistry {
 	}
 
 	default java.util.List<DirectiveFormDefinition> directiveForms() { return java.util.List.of(); }
+	default java.util.List<PlateScriptImplementation> plateScriptImplementations() { return java.util.List.of(); }
 
 	/** Registers a modeled value call implemented by a PlateScript expression. */
 	default <V extends ValueDescriptor> void registerPlateScriptFunction(EntityType<V> invocationType, String source) {
