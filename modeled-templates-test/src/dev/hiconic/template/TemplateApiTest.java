@@ -59,7 +59,7 @@ public class TemplateApiTest {
 		var modern = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN).withRoot(String.class);
 		var cases = java.util.Map.of(
 				"function run(value: integer): integer { let sum = value; sum = sum + 2; sum; }", "5",
-				"function run(value: integer): integer { let sum = 0; for (const item of list<integer>[1 2 3]) { sum = sum + item; }; sum; }", "6",
+				"function run(value: integer): integer { let sum = 0; foreach (const item of list<integer>[1 2 3]) { sum = sum + item; }; sum; }", "6",
 				"function run(value: integer): string { let result = \"\"; if (value > 0) { result = \"positive\"; } else { result = \"other\"; }; result; }", "positive",
 				"function run(value: integer): integer { let n = 0; while (n < value) { n = n + 1; }; n; }", "3",
 				"function run(value: integer): integer { let n = 0; repeat (value) { n = n + 1; }; n; }", "3",
@@ -478,8 +478,9 @@ public class TemplateApiTest {
 				.get().evaluateToString("ignored"));
 		assertEquals("AdaGrace", modern.parse("%(forEach(const name in list<string>[\"Ada\", \"Grace\"]))${name}%(end)")
 				.get().evaluateToString("ignored"));
-		assertEquals("AdaGrace", modern.parse("%(forEach(const name of list<string>[\"Ada\", \"Grace\"]))${name}%(end)")
+		assertEquals("AdaGrace", modern.parse("%(foreach (const name of list<string>[\"Ada\", \"Grace\"]))${name}%(end)")
 				.get().evaluateToString("ignored"));
+		assertTrue(modern.parse("%(foreach (const name in list<string>[\"Ada\"]))${name}%(end)").isUnsatisfied());
 		assertEquals("a1", modern.parse("%(const items: map<string,integer> = {\"a\": 1})%(forEachEntry(items, key: key, value: value))${key}${value}%(end)")
 				.get().evaluateToString("ignored"));
 		assertEquals("<b>Ada</b>", modern.parse("%(declareInstruction(greet, {name string}))<b>${name}</b>%(end)%(greet(\"Ada\"))")
@@ -495,19 +496,19 @@ public class TemplateApiTest {
 		var sequence = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)
 				.withRootType(com.braintribe.model.generic.GMF.getTypeReflection().getListType(
 						com.braintribe.model.generic.reflection.SimpleTypes.TYPE_STRING));
-		assertEquals("ab", sequence.parse("%{ for (item of input) { emit(item); } }").get()
+		assertEquals("ab", sequence.parse("%{ foreach (item of input) { emit(item); } }").get()
 				.evaluateToString(java.util.List.of("a", "b")));
-		assertEquals("[a][b]", sequence.parse("%{ for (item of input) { let label = item; emit(\"[\"); emit(label); emit(\"]\"); } }").get()
+		assertEquals("[a][b]", sequence.parse("%{ foreach (item of input) { let label = item; emit(\"[\"); emit(label); emit(\"]\"); } }").get()
 				.evaluateToString(java.util.List.of("a", "b")));
-		assertEquals("[a][b]", sequence.parse("%{ for (item of input) { const label = item; emit(\"[\"); emit(label); emit(\"]\"); } }").get()
+		assertEquals("[a][b]", sequence.parse("%{ foreach (item of input) { const label = item; emit(\"[\"); emit(label); emit(\"]\"); } }").get()
 				.evaluateToString(java.util.List.of("a", "b")));
-		assertEquals("ab", sequence.parse("%{ for (const item of input) { emit(item); } }").get()
+		assertEquals("ab", sequence.parse("%{ foreach (const item of input) { emit(item); } }").get()
 				.evaluateToString(java.util.List.of("a", "b")));
-		assertEquals("Ada Grace ", sequence.parse("%{ for (const word of list<string>[\"Ada\" \"Grace\"]) { emit(word + \" \" ); } }").get()
+		assertEquals("Ada Grace ", sequence.parse("%{ foreach (const word of list<string>[\"Ada\" \"Grace\"]) { emit(word + \" \" ); } }").get()
 				.evaluateToString(java.util.List.of("a", "b")));
-		assertEquals("xx", sequence.parse("%{ for (let item of input) { item = \"x\"; emit(item); } }").get()
+		assertEquals("xx", sequence.parse("%{ foreach (let item of input) { item = \"x\"; emit(item); } }").get()
 				.evaluateToString(java.util.List.of("a", "b")));
-		assertTrue(sequence.parse("%{ for (const item of input) { item = \"changed\"; } }").isUnsatisfied());
+		assertTrue(sequence.parse("%{ foreach (const item of input) { item = \"changed\"; } }").isUnsatisfied());
 		assertEquals("ab", sequence.parse("%(for-each input item)${item}%(end)").get()
 				.evaluateToString(java.util.List.of("a", "b")));
 		assertEquals("ab", sequence.parse("%(forEach input item)${item}%(end)").get()
@@ -527,7 +528,7 @@ public class TemplateApiTest {
 		var parsedHtml = modernHtml.parse(htmlSource);
 		assertTrue(parsedHtml.isSatisfied() ? "" : parsedHtml.whyUnsatisfied().stringify(), parsedHtml.isSatisfied());
 		assertEquals("<article><p>5</p><p>ready</p></article>", parsedHtml.get().evaluateToString("ignored"));
-		var exampleHtml = modernHtml.parse("<article><p>Names: %{ for (const word of list<string>[\"Ada\" \"Grace\"]) { emit(word + \" \" ); } }</p></article>");
+		var exampleHtml = modernHtml.parse("<article><p>Names: %{ foreach (const word of list<string>[\"Ada\" \"Grace\"]) { emit(word + \" \" ); } }</p></article>");
 		assertTrue(exampleHtml.isSatisfied() ? "" : exampleHtml.whyUnsatisfied().stringify(), exampleHtml.isSatisfied());
 		assertEquals("<article><p>Names: Ada Grace </p></article>", exampleHtml.get().evaluateToString("ignored"));
 		var decimal = TemplateFactories.text().syntaxDialect(TemplateSyntaxDialect.MODERN)

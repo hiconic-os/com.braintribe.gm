@@ -398,7 +398,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 				if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
 				ModernCall normalized = modernForEachBinding(call.get());
 				if (normalized == null)
-					return Maybe.empty(ParseError.create("Expected forEach(const item in collection)"));
+					return Maybe.empty(ParseError.create("Expected foreach (const item of collection)"));
 				if (isDeclarationForm(normalized.name())) return resolveDeclaration(invocation);
 				Maybe<EntityType<? extends DirectiveNode>> type = resolveDirectiveType(normalized.name());
 				return type.isSatisfied()
@@ -439,11 +439,12 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	}
 
 	private static ModernCall modernForEachBinding(ModernCall call) {
-		if (!call.name().equals("forEach") && !call.name().equals("for-each")) return call;
+		if (!call.name().equals("forEach") && !call.name().equals("for-each") && !call.name().equals("foreach")) return call;
 		if (call.arguments().isEmpty()) return call;
 		ParsedArgument first = call.arguments().getFirst();
 		if (first.name() != null || first.source() == null || !first.source().matches("(?s)^const\\s+.*")) return call;
-		var binding = java.util.regex.Pattern.compile("(?s)^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+(?:in|of)\\s+(.+)$")
+		String separator = call.name().equals("foreach") ? "of" : "(?:in|of)";
+		var binding = java.util.regex.Pattern.compile("(?s)^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+" + separator + "\\s+(.+)$")
 				.matcher(first.source().trim());
 		if (!binding.matches()) return null;
 		List<ParsedArgument> arguments = new ArrayList<>();

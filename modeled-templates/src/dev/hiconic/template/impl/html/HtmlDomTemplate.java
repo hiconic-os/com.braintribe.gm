@@ -193,10 +193,15 @@ public final class HtmlDomTemplate {
             throw new IllegalArgumentException("Ambiguous or unmatched HTML structural closing in <"
                     + element.normalName() + ">");
         }
+        if (modern && instruction.startsWith("foreach "))
+            instruction = "for-each " + instruction.substring("foreach ".length());
+        if (modern && instruction.startsWith("foreach("))
+            instruction = "for-each(" + instruction.substring("foreach(".length());
         if (modern && instruction.startsWith("forEach "))
             instruction = "for-each " + instruction.substring("forEach ".length());
         if (modern && instruction.startsWith("forEach("))
             instruction = "for-each(" + instruction.substring("forEach(".length());
+        if (modern) instruction = instruction.replaceFirst("^for-each\\s+\\(", "for-each(");
         boolean modernCall = modern && instruction.startsWith("for-each(");
         if (!modernCall && !instruction.startsWith("for-each ")) return null;
         Matcher promotion = PROMOTION.matcher(instruction);

@@ -125,7 +125,7 @@ final class ModernExpressionSyntax {
 	}
 
 	private static String control(String source) {
-		for (String keyword : List.of("for", "while", "repeat", "if", "switch")) {
+		for (String keyword : List.of("foreach", "while", "repeat", "if", "switch")) {
 			if (!source.startsWith(keyword)) continue;
 			int open = keyword.length();
 			while (open < source.length() && Character.isWhitespace(source.charAt(open))) open++;

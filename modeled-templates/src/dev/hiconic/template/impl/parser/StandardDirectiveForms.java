@@ -36,6 +36,7 @@ public final class StandardDirectiveForms {
 		Map<String, DirectiveFormDefinition> forms = new LinkedHashMap<>();
 		add(forms, "if", If.T);
 		add(forms, "for-each", ForEach.T, binding(1, 0, "element", "block"));
+		add(forms, "foreach", ForEach.T, binding(1, 0, "element", "block"));
 		add(forms, "for-each-entry", ForEachEntry.T);
 		add(forms, "while", While.T);
 		add(forms, "repeat", Repeat.T);

@@ -41,7 +41,7 @@ public class HtmlDomTemplateTest {
         String source = "<table><tr><td>%(forEach(input.persons, person))</td></tr>"
                 + "<tr><td>${person.name}</td></tr><tr><td>%(end)</td></tr></table>";
         assertEquals(List.of("Ada", "Bob"), Jsoup.parseBodyFragment(renderModern(source)).select("tr td").eachText());
-        String declaration = "<table><tr><td colspan=\"2\">%(forEach(const person in input.persons))</td></tr>"
+        String declaration = "<table><tr><td colspan=\"2\">%(foreach (const person of input.persons))</td></tr>"
                 + "<tr><td>${person.name}</td><td>ok</td></tr>"
                 + "<tr><td colspan=\"2\">%(end)</td></tr></table>";
         assertEquals(List.of("Ada", "Bob"), Jsoup.parseBodyFragment(renderModern(declaration)).select("tr td:first-child").eachText());
