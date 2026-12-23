@@ -49,6 +49,7 @@ public class StaleAwareHttpRequestRetryHandlerTest {
 		HttpContext context = new BasicHttpContext();
 		context.setAttribute(HttpCoreContext.HTTP_CONNECTION, connection);
 		context.setAttribute(HttpCoreContext.HTTP_REQUEST, new BasicHttpRequest("GET", "/deadline"));
+		context.setAttribute(HttpCoreContext.HTTP_REQ_SENT, Boolean.TRUE);
 		return context;
 	}
 }
