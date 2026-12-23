@@ -26,6 +26,7 @@ import org.apache.http.HttpConnectionMetrics;
 import org.apache.http.NoHttpResponseException;
 import org.apache.http.conn.HttpClientConnectionManager;
 import org.apache.http.impl.client.StandardHttpRequestRetryHandler;
+import org.apache.http.impl.conn.ConnectionShutdownException;
 import org.apache.http.pool.ConnPoolControl;
 import org.apache.http.protocol.HttpContext;
 import org.apache.http.protocol.HttpCoreContext;
@@ -102,12 +103,13 @@ public class StaleAwareHttpRequestRetryHandler extends StandardHttpRequestRetryH
 
 			HttpClientConnection connection = (HttpClientConnection) context.getAttribute(HttpCoreContext.HTTP_CONNECTION);
 
-			if (connection != null) {
-
-				HttpConnectionMetrics metrics = connection.getMetrics();
-
-				if (metrics.getRequestCount() > 1) {
-					isMaybeStale = true;
+			if (connection != null && connection.isOpen()) {
+				try {
+					HttpConnectionMetrics metrics = connection.getMetrics();
+					isMaybeStale = metrics.getRequestCount() > 1;
+				} catch (ConnectionShutdownException e) {
+					// HttpClient may release the pool proxy before invoking the retry handler.
+					// We cannot determine whether this connection had been reused.
 				}
 			}
 

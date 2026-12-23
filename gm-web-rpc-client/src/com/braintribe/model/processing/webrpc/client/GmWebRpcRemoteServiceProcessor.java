@@ -80,7 +80,7 @@ import com.braintribe.web.multipart.api.SequentialFormDataReader;
 import com.braintribe.web.multipart.impl.MultipartSubFormat;
 import com.braintribe.web.multipart.impl.Multiparts;
 
-public class GmWebRpcRemoteServiceProcessor extends AbstractRemoteServiceProcessor {
+public class GmWebRpcRemoteServiceProcessor extends AbstractRemoteServiceProcessor implements AutoCloseable {
 	private static final Logger logger = Logger.getLogger(GmWebRpcClientBase.class);
 
 	private Marshaller marshaller = new Bin2Marshaller();
@@ -129,6 +129,7 @@ public class GmWebRpcRemoteServiceProcessor extends AbstractRemoteServiceProcess
 
 	private boolean stopProcessing = false;
 
+	@Override
 	public void close() {
 
 		this.stopProcessing = true;
