@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit;
 import javax.net.ssl.HostnameVerifier;
 
 import org.apache.http.HttpHeaders;
+import org.apache.http.NoHttpResponseException;
 import org.apache.http.HttpRequest;
 import org.apache.http.HttpRequestInterceptor;
 import org.apache.http.client.methods.HttpRequestWrapper;
@@ -33,9 +34,11 @@ import org.apache.http.conn.socket.ConnectionSocketFactory;
 import org.apache.http.conn.socket.PlainConnectionSocketFactory;
 import org.apache.http.conn.ssl.NoopHostnameVerifier;
 import org.apache.http.conn.ssl.SSLConnectionSocketFactory;
+import org.apache.http.impl.NoConnectionReuseStrategy;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.http.impl.client.StandardHttpRequestRetryHandler;
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
 import org.apache.http.impl.conn.SystemDefaultRoutePlanner;
 
@@ -64,6 +67,8 @@ public class DefaultHttpClientProvider implements HttpClientProvider {
 	protected long poolTimeToLive = -1;
 	protected long validateAfterInactivity = Numbers.MILLISECONDS_PER_SECOND * 10;
 	protected long maxIdleConnectionTtl = Numbers.MILLISECONDS_PER_MINUTE * 5;
+	protected boolean freshConnections;
+	protected NoHttpResponseRetryMode noHttpResponseRetryMode = NoHttpResponseRetryMode.LEGACY;
 
 	@Override
 	public CloseableHttpClient provideHttpClient() throws Exception {
@@ -113,6 +118,8 @@ public class DefaultHttpClientProvider implements HttpClientProvider {
 			}
 
 			HttpClientBuilder builder = HttpClients.custom().setConnectionManager(cxMgr);
+			if (freshConnections)
+				builder.setConnectionReuseStrategy(NoConnectionReuseStrategy.INSTANCE);
 
 			// Commented out on 13.2.2025 - this ignores the property http.nonProxyHosts and generally 
 			// ignores everything besides the explicitly passes system properties
@@ -141,8 +148,27 @@ public class DefaultHttpClientProvider implements HttpClientProvider {
 				cxMgr.setDefaultSocketConfig(socketConfig);
 			}
 
-			// install stale workaround
-			builder.setRetryHandler(new StaleAwareHttpRequestRetryHandler(cxMgr));
+			if (noHttpResponseRetryMode == NoHttpResponseRetryMode.IDEMPOTENT)
+				builder.setRetryHandler(new IdempotentHttpRequestRetryHandler(cxMgr, 3));
+			else if (noHttpResponseRetryMode == NoHttpResponseRetryMode.NONE)
+				builder.setRetryHandler(new StaleAwareHttpRequestRetryHandler(cxMgr) {
+					@Override
+					public boolean retryRequest(java.io.IOException exception, int executionCount, org.apache.http.protocol.HttpContext context) {
+						return (!(exception instanceof NoHttpResponseException) || HttpRetryContext.requestTransmissionNotStarted(context))
+								&& super.retryRequest(exception, executionCount, context);
+					}
+				});
+			else if (freshConnections)
+				builder.setRetryHandler(new StandardHttpRequestRetryHandler(3, true) {
+					@Override
+					public boolean retryRequest(java.io.IOException exception, int executionCount, org.apache.http.protocol.HttpContext context) {
+						if (executionCount <= getRetryCount() && HttpRetryContext.requestTransmissionNotStarted(context))
+							return true;
+						return super.retryRequest(exception, executionCount, context);
+					}
+				});
+			else
+				builder.setRetryHandler(new StaleAwareHttpRequestRetryHandler(cxMgr));
 
 			builder.addInterceptorFirst((HttpRequestInterceptor) (request, context) -> {
 
@@ -201,6 +227,17 @@ public class DefaultHttpClientProvider implements HttpClientProvider {
 	public void setSslSocketFactoryProvider(SslSocketFactoryProvider sslSocketFactoryProvider) {
 		this.sslSocketFactoryProvider = sslSocketFactoryProvider;
 	}
+
+	@Configurable
+	public void setFreshConnections(boolean freshConnections) {
+		this.freshConnections = freshConnections;
+	}
+
+	@Configurable
+	public void setNoHttpResponseRetryMode(NoHttpResponseRetryMode noHttpResponseRetryMode) {
+		this.noHttpResponseRetryMode = noHttpResponseRetryMode != null ? noHttpResponseRetryMode : NoHttpResponseRetryMode.LEGACY;
+	}
+
 	/**
 	 * Verifier deciding whether the server certificate was issued for the host that was actually addressed. This is an independent check from
 	 * the certificate chain validation done by the {@link #setSslSocketFactoryProvider(SslSocketFactoryProvider) SSL socket factory provider}:

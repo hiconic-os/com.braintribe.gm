@@ -75,6 +75,11 @@ public class StaleAwareHttpRequestRetryHandler extends StandardHttpRequestRetryH
 
 	@Override
 	public boolean retryRequest(IOException exception, int executionCount, HttpContext context) {
+		if (executionCount <= getRetryCount() && HttpRetryContext.requestTransmissionNotStarted(context)) {
+			logger.info("Retrying before HTTP request transmission began [executionCount=" + executionCount + ", exception="
+					+ exception.getClass().getSimpleName() + "].");
+			return true;
+		}
 
 		if (exception instanceof UnknownHostException || exception instanceof NoRouteToHostException) {
 			// No point in retrying
