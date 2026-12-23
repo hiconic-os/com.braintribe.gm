@@ -14,4 +14,9 @@ public interface ReachableNodeBuilder {
 	ReachableNodeBuilder typeExclusion(Predicate<EntityType<?>> typeExclusion);
 
 	EntityGraphNode build();
+
+	/** Includes configured root subtypes as well as polymorphic descendants. */
+	default AbstractEntityGraphNode buildPolymorphic() {
+		return build();
+	}
 }

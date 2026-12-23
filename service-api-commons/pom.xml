@@ -51,7 +51,7 @@ limitations under the License.
         <dependency>
             <groupId>com.braintribe.gm</groupId>
             <artifactId>service-api-model</artifactId>
-            <version>${V.com.braintribe.gm}</version>
+            <version>[2.0.31-rc,2.1)</version>
         </dependency>
         <dependency>
             <groupId>com.braintribe.common</groupId>

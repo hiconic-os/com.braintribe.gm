@@ -87,6 +87,9 @@ public class UnicastProcessor implements ReasonedServiceProcessor<UnicastRequest
 		MulticastRequest multicastRequest = MulticastRequest.T.create();
 		multicastRequest.setAddressee(addressee);
 		multicastRequest.setTimeout(request.getTimeout());
+		multicastRequest.setLiveOnly(request.getLiveOnly());
+		if (request.getLiveOnly())
+			multicastRequest.setSessionId(request.getSessionId());
 		multicastRequest.setServiceRequest(payloadRequest);
 		multicastRequest.setAsynchronous(request.getAsynchronous());
 
@@ -103,6 +106,9 @@ public class UnicastProcessor implements ReasonedServiceProcessor<UnicastRequest
 		
 		Map<InstanceId, ServiceResult> responses = multicastResponse.getResponses();
 		
+		if (responses.size() != 1 && request.getLiveOnly())
+			return Reasons.build(CommunicationError.T).text("Live unicast target did not provide exactly one response").toMaybe();
+
 		if (responses.size() != 1)
 			throw new IllegalStateException("Invalid response count from MulticastRequest with fully qualified addressee: " + addressee);
 		

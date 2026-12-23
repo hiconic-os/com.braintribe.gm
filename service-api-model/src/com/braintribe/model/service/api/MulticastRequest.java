@@ -72,6 +72,15 @@ public interface MulticastRequest extends AuthorizedRequest, NonInterceptableReq
 	@Override
 	EvalContext<? extends MulticastResponse> eval(Evaluator<ServiceRequest> evaluator);
 
+	/**
+	 * Binds delivery to the currently running target instance(s). No deferred delivery to a later
+	 * incarnation and no fallback after an uncertain execution outcome is permitted. The configured
+	 * carrier decides how to satisfy this requirement. False preserves the existing casting behavior.
+	 * This is independent of whether the caller waits for a response.
+	 */
+	boolean getLiveOnly();
+	void setLiveOnly(boolean liveOnly);
+
 	@Override
 	default boolean system() {
 		return true;

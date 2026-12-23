@@ -60,6 +60,11 @@ public class ReachableNodeCollector {
 		public EntityGraphNode build() {
 			return collect(this);
 		}
+
+		@Override
+		public PolymorphicEntityGraphNode buildPolymorphic() {
+			return polymorphicEntityGraphNode(this, entityType);
+		}
 	}
 
 	public static EntityGraphNode collect(CollectContext context) {
