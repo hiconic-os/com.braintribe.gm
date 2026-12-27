@@ -5,7 +5,8 @@ import com.braintribe.model.generic.reflection.GenericModelType;
 
 import dev.hiconic.template.model.core.ExpressionFormDefinition;
 
-/** Parses one modeled expression form. The parser supplies syntax; the expert supplies meaning. */
+/** Parses one modeled expression form from its PlateScript call syntax. The parser supplies syntax;
+ * the expert supplies meaning. */
 @FunctionalInterface
 public interface ExpressionFormExpert {
 	Maybe<Result> parse(String source, Context context);

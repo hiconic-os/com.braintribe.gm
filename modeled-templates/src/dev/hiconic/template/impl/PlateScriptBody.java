@@ -7,7 +7,6 @@ import com.braintribe.model.generic.GenericEntity;
 import com.braintribe.model.generic.reflection.EntityType;
 
 import dev.hiconic.template.api.TemplateEvaluationContext;
-import dev.hiconic.template.api.TemplateSyntaxDialect;
 import dev.hiconic.template.impl.parser.StandardTemplateApiResolver;
 import dev.hiconic.template.model.core.TemplateNode;
 
@@ -27,7 +26,6 @@ final class PlateScriptBody {
 		if (source == null || source.isBlank())
 			throw new IllegalArgumentException("PlateScript source must not be blank");
 		var resolver = new StandardTemplateApiResolver(registry, invocationType, "input", null);
-		resolver.setSyntaxDialect(TemplateSyntaxDialect.MODERN);
 		var parsed = resolver.resolveValue(source, null);
 		if (parsed.isUnsatisfied())
 			throw new IllegalArgumentException("Invalid PlateScript body: " + parsed.whyUnsatisfied().stringify());

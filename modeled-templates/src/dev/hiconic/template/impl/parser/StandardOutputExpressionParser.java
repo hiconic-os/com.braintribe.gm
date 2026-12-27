@@ -26,8 +26,10 @@ import dev.hiconic.template.impl.EvaluationPai;
 import dev.hiconic.template.model.core.OutputNode;
 import dev.hiconic.template.model.core.output.SafeOutput;
 import dev.hiconic.template.model.core.output.Neutral;
+import dev.hiconic.template.model.core.Unit;
 import dev.hiconic.template.model.core.output.FormatDate;
 import dev.hiconic.template.model.core.vd.UnaryOperation;
+import dev.hiconic.template.model.core.vd.DiscardOutput;
 import dev.hiconic.template.model.core.vd.MemberCall;
 import dev.hiconic.template.model.parse.TextRange;
 import dev.hiconic.template.model.meta.DefaultTransformer;
@@ -53,6 +55,17 @@ public class StandardOutputExpressionParser {
 		if (parsed.get().type() == Neutral.T) {
 			OutputNode output = OutputNode.T.create();
 			OutputNode.output.property().setVdDirect(output, (ValueDescriptor) parsed.get().value());
+			return Maybe.complete(output);
+		}
+		if (parsed.get().type() == Unit.T) {
+			DiscardOutput discard = DiscardOutput.T.create();
+			discard.setTypeSignature(Neutral.T.getTypeSignature());
+			Object value = parsed.get().value();
+			if (value instanceof ValueDescriptor descriptor)
+				DiscardOutput.value.property().setVdDirect(discard, descriptor);
+			else discard.setValue(value);
+			OutputNode output = OutputNode.T.create();
+			OutputNode.output.property().setVdDirect(output, discard);
 			return Maybe.complete(output);
 		}
 		// Complete a bare expression to the sink's admitted output ceiling (default SafeOutput; a

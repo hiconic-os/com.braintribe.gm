@@ -7,7 +7,7 @@ import com.braintribe.model.generic.reflection.EntityTypes;
 import com.braintribe.model.generic.reflection.PropertyLiteral;
 
 /** Conditional language statement. Both branches are neutral blocks; the statement has no value. */
-@Alias("if-statement")
+@Alias("if")
 @PositionalArguments({"condition", "thenBody", "elseBody"})
 public interface If extends ExplicitlyTypedDescriptor {
 	EntityType<If> T = EntityTypes.T(If.class);

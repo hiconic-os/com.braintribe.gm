@@ -1,5 +1,7 @@
 package dev.hiconic.template.impl.parser;
 
+import dev.hiconic.platescript.PlateScriptSyntax;
+import dev.hiconic.platescript.PlateScriptSurfaceValidator;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -46,6 +48,7 @@ import dev.hiconic.template.impl.ConfigurableTemplateExpertRegistry;
 import dev.hiconic.template.impl.node.DeclareInstructionEvaluator;
 import dev.hiconic.template.model.core.OutputNode;
 import dev.hiconic.template.model.core.Symbol;
+import dev.hiconic.template.model.core.Unit;
 import dev.hiconic.template.model.core.SourceText;
 import dev.hiconic.template.model.core.TypeReference;
 import dev.hiconic.template.model.core.vd.TemplateVariable;
@@ -123,11 +126,6 @@ import dev.hiconic.template.model.parse.TextRange;
 import dev.hiconic.template.model.parse.TemplateParseError;
 
 public class StandardTemplateApiResolver implements TemplateParserResolver, TemplateValueExpressionResolver, ValidationContext {
-	private dev.hiconic.template.api.TemplateSyntaxDialect syntaxDialect = dev.hiconic.template.api.TemplateSyntaxDialect.CLASSIC;
-
-	public void setSyntaxDialect(dev.hiconic.template.api.TemplateSyntaxDialect syntaxDialect) {
-		this.syntaxDialect = java.util.Objects.requireNonNull(syntaxDialect);
-	}
 	private final TemplateExpertRegistry registry;
 	private final CmdResolver inputCmdResolver;
 	private final GenericModelType rootType;
@@ -292,10 +290,11 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	public Maybe<OutputNode> resolveOutput(String expression, TextRange range) {
 		Located located = trim(expression, range);
 		String content = located.text();
-		// The output marker itself is the scope boundary for a sequence of modern statements.
+		if (PlateScriptSurfaceValidator.hasRetiredPrefixCall(content))
+			return Maybe.empty(ParseError.create("Prefix calls are no longer PlateScript syntax; use function(arguments)"));
+		// The output marker itself is the scope boundary for a sequence of PlateScript statements.
 		// Keep single expressions intact so property-specific output metadata still applies.
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
-				&& ModernExpressionSyntax.hasTopLevelSequence(content))
+		if (PlateScriptSyntax.hasTopLevelSequence(content))
 			content = "{" + content + "}";
 		String resolvedContent = content;
 		return withinRange(located.range(), () -> outputParser.parse(resolvedContent, located.range()));
@@ -304,13 +303,26 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	@Override
 	public Maybe<? extends TemplateNode> resolveDirective(char sigil, String invocation, boolean blockFree, TextRange range) {
 		Located located = trim(invocation, range);
+		if (sigil == '%' && !plateScriptDirectiveSpelling(located.text()))
+			return Maybe.empty(ParseError.create("Template instruction requires name(arguments) or let/const declaration"));
+		if (PlateScriptSurfaceValidator.hasRetiredPrefixCall(located.text()))
+			return Maybe.empty(ParseError.create("Prefix calls are no longer PlateScript syntax; use function(arguments)"));
 		return withinRange(located.range(), () -> resolveDirectiveInternal(sigil, located.text(), blockFree));
+	}
+
+	private static boolean plateScriptDirectiveSpelling(String invocation) {
+		String name = firstToken(invocation);
+		if (java.util.Set.of("var", "set", "append", "insert", "add", "put", "remove", "removeAt", "forEach", "for-each").contains(name))
+			return false;
+		if (name.equals("let") || name.equals("const")) return true;
+		if (java.util.Set.of("end", "else", "empty", "default", "break", "continue").contains(invocation)) return true;
+		return invocation.matches("(?s)^[A-Za-z_][A-Za-z0-9_]*\\s*\\(.*\\)$");
 	}
 
 	@Override
 	public dev.hiconic.template.model.core.DirectiveFormDefinition directiveForm(String name) {
 		var form = directiveForms.get(name);
-		return form != null || syntaxDialect != dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
+		return form != null
 				? form : directiveForms.get(TemplateTypeNameResolver.toLowerKebabCase(name));
 	}
 
@@ -348,7 +360,10 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		Maybe<? extends EntityType<?>> type = resolveClauseType(expected, marker);
 		if (type.isUnsatisfied())
 			return Maybe.empty(type.whyUnsatisfied());
-		Maybe<List<ParsedArgument>> arguments = parseArguments(invocation, range, type.get());
+		String clauseArguments = invocation.trim();
+		Maybe<List<ParsedArgument>> arguments = clauseArguments.startsWith("(") && clauseArguments.endsWith(")")
+				? parsePlateScriptArguments(clauseArguments, 1, clauseArguments.length() - 1)
+				: parseArguments(invocation, range, type.get());
 		return arguments.isSatisfied()
 				? reflectedEntityNormalizer.normalize(type.get(), arguments.get())
 				: Maybe.empty(arguments.whyUnsatisfied());
@@ -372,8 +387,6 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 
 	private Maybe<? extends TemplateNode> resolveDirectiveInternal(char sigil, String invocation, boolean blockFree) {
 		if (sigil == '@') {
-			if (syntaxDialect != dev.hiconic.template.api.TemplateSyntaxDialect.MODERN)
-				return Maybe.empty(ParseError.create("%{...} requires the modern syntax dialect"));
 			Maybe<ParsedValueExpression> expression = expressionForms.resolveImplicitBlock("{" + invocation + "}");
 			if (expression.isUnsatisfied()) return Maybe.empty(expression.whyUnsatisfied());
 			EvaluateExpression node = EvaluateExpression.T.create();
@@ -382,79 +395,79 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		}
 		if (sigil != '%')
 			return Maybe.empty(ParseError.create("Unsupported directive sigil: " + sigil));
-		if (invocation.startsWith("(") || invocation.startsWith("block ")) {
-			Maybe<ParsedValueExpression> expression = expressionForms.resolveImplicitBlock("(" + invocation + ")");
-			if (expression.isUnsatisfied()) return Maybe.empty(expression.whyUnsatisfied());
-			EvaluateExpression node = EvaluateExpression.T.create();
-			EvaluateExpression.expression.property().setVdDirect(node, (ValueDescriptor) expression.get().value());
-			return Maybe.complete(node);
+		String declaration = firstToken(invocation);
+		if (declaration.equals("let") || declaration.equals("const"))
+			return resolvePlateScriptTemplateBinding(invocation, declaration);
+		if (invocation.equals("break") || invocation.equals("continue")) {
+			Maybe<EntityType<? extends DirectiveNode>> type = resolveDirectiveType(invocation);
+			return type.isSatisfied()
+					? reflectedInstructionNormalizer.normalize(type.get(), List.of())
+					: Maybe.empty(type.whyUnsatisfied());
 		}
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN) {
-			String declaration = firstToken(invocation);
-			if (declaration.equals("let") || declaration.equals("const"))
-				return resolveModernTemplateBinding(invocation, declaration);
-			Maybe<ModernCall> call = parseModernCall(invocation);
-			if (call != null) {
-				if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
-				ModernCall normalized = modernForEachBinding(call.get());
-				if (normalized == null)
-					return Maybe.empty(ParseError.create("Expected foreach (const item of collection)"));
-				if (isDeclarationForm(normalized.name())) return resolveDeclaration(invocation);
-				Maybe<EntityType<? extends DirectiveNode>> type = resolveDirectiveType(normalized.name());
-				return type.isSatisfied()
+		Maybe<PlateScriptCall> call = parsePlateScriptCall(invocation);
+		if (call != null) {
+			if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
+			PlateScriptCall normalized = plateScriptForEachBinding(call.get());
+			if (normalized == null)
+				return Maybe.empty(ParseError.create("Expected foreach (const item of collection)"));
+			if (isDeclarationForm(normalized.name())) return resolveDeclaration(invocation);
+			Maybe<EntityType<? extends DirectiveNode>> type = resolveDirectiveType(normalized.name());
+			return type.isSatisfied()
 						? reflectedInstructionNormalizer.normalize(type.get(), normalized.arguments())
-						: instructionCallResolver.resolve(normalized.name(), normalized.arguments());
-			}
+						: resolveDeclaredInstructionCall(normalized.name(), normalized.arguments());
 		}
-
-		String name = firstToken(invocation);
-		int argumentsStart = skipWhitespace(invocation, name.length());
-		String arguments = invocation.substring(argumentsStart);
-		TextRange argumentsRange = SourceRanges.subRange(activeRange, invocation, argumentsStart, invocation.length());
-		if (isDeclarationForm(name))
-			return resolveDeclaration(invocation);
-
-		Maybe<List<ParsedArgument>> parsedArguments = parseArguments(arguments, argumentsRange);
-		if (parsedArguments.isUnsatisfied())
-			return Maybe.empty(parsedArguments.whyUnsatisfied());
-
-		Maybe<EntityType<? extends DirectiveNode>> type = resolveDirectiveType(name);
-		if (type.isUnsatisfied()) {
-			List<ParsedArgument> invocationArguments = new ArrayList<>();
-			ParsedArgument whitespace = null;
-			for (ParsedArgument argument : parsedArguments.get()) {
-				if ("whitespace".equals(argument.name())) whitespace = argument; else invocationArguments.add(argument);
-			}
-			Maybe<InvokeInstruction> resolvedInvocation = instructionCallResolver.resolve(name, invocationArguments);
-			if (resolvedInvocation.isUnsatisfied() || whitespace == null) return resolvedInvocation;
-			Maybe<ParsedValueExpression> policy = resolveExpectedValue(whitespace.source(), WhitespacePolicy.T, whitespace.range());
-			if (policy.isUnsatisfied()) return Maybe.empty(policy.whyUnsatisfied());
-			resolvedInvocation.get().setWhitespace((WhitespacePolicy) policy.get().value());
-			return resolvedInvocation;
-		}
-		Maybe<List<ParsedArgument>> typedArguments = parseArguments(arguments, argumentsRange, type.get());
-		return typedArguments.isSatisfied()
-				? reflectedInstructionNormalizer.normalize(type.get(), typedArguments.get())
-				: Maybe.empty(typedArguments.whyUnsatisfied());
+		return Maybe.empty(ParseError.create("Expected a PlateScript instruction call"));
 	}
 
-	private static ModernCall modernForEachBinding(ModernCall call) {
-		if (!call.name().equals("forEach") && !call.name().equals("for-each") && !call.name().equals("foreach")) return call;
+	private Maybe<InvokeInstruction> resolveDeclaredInstructionCall(String name, List<ParsedArgument> arguments) {
+		List<ParsedArgument> invocationArguments = new ArrayList<>();
+		ParsedArgument whitespace = null;
+		for (ParsedArgument argument : arguments) {
+			if ("whitespace".equals(argument.name())) whitespace = argument; else invocationArguments.add(argument);
+		}
+		Maybe<InvokeInstruction> resolvedInvocation = instructionCallResolver.resolve(name, invocationArguments);
+		if (resolvedInvocation.isUnsatisfied() || whitespace == null) return resolvedInvocation;
+		Maybe<ParsedValueExpression> policy = resolveExpectedValue(whitespace.source(), WhitespacePolicy.T, whitespace.range());
+		if (policy.isUnsatisfied()) return Maybe.empty(policy.whyUnsatisfied());
+		resolvedInvocation.get().setWhitespace((WhitespacePolicy) policy.get().value());
+		return resolvedInvocation;
+	}
+
+	private static PlateScriptCall plateScriptForEachBinding(PlateScriptCall call) {
+		if (!call.name().equals("foreach")) return call;
 		if (call.arguments().isEmpty()) return call;
 		ParsedArgument first = call.arguments().getFirst();
+		if (call.arguments().size() >= 2 && first.name() == null
+				&& first.source() != null && first.source().trim().matches("const\\s+[A-Za-z_][A-Za-z0-9_]*")) {
+			ParsedArgument second = call.arguments().get(1);
+			if (second.name() == null && second.source() != null) {
+				var valueBinding = java.util.regex.Pattern.compile("(?s)^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+of\\s+(.+)$")
+						.matcher(second.source().trim());
+				if (valueBinding.matches()) {
+					String key = first.source().trim().substring("const".length()).trim();
+					String value = valueBinding.group(1);
+					if (key.equals(value)) return null;
+					List<ParsedArgument> arguments = new ArrayList<>();
+					arguments.add(new ParsedArgument(null, valueBinding.group(2).trim(), second.range()));
+					arguments.add(new ParsedArgument("key", key, first.range()));
+					arguments.add(new ParsedArgument("value", value, second.range()));
+					arguments.addAll(call.arguments().subList(2, call.arguments().size()));
+					return new PlateScriptCall("forEachEntry", arguments);
+				}
+			}
+		}
 		if (first.name() != null || first.source() == null || !first.source().matches("(?s)^const\\s+.*")) return call;
-		String separator = call.name().equals("foreach") ? "of" : "(?:in|of)";
-		var binding = java.util.regex.Pattern.compile("(?s)^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+" + separator + "\\s+(.+)$")
+		var binding = java.util.regex.Pattern.compile("(?s)^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+of\\s+(.+)$")
 				.matcher(first.source().trim());
 		if (!binding.matches()) return null;
 		List<ParsedArgument> arguments = new ArrayList<>();
 		arguments.add(new ParsedArgument(null, binding.group(2).trim(), first.range()));
 		arguments.add(new ParsedArgument(null, binding.group(1), first.range()));
 		arguments.addAll(call.arguments().subList(1, call.arguments().size()));
-		return new ModernCall(call.name(), arguments);
+		return new PlateScriptCall(call.name(), arguments);
 	}
 
-	private Maybe<Var> resolveModernTemplateBinding(String invocation, String keyword) {
+	private Maybe<Var> resolvePlateScriptTemplateBinding(String invocation, String keyword) {
 		String body = invocation.substring(keyword.length()).trim();
 		int equals = body.indexOf('=');
 		if (equals < 0 || equals == body.length() - 1)
@@ -472,7 +485,9 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 			if (type.isEmpty()) return Maybe.empty(ParseError.create("Missing type after ':' in " + keyword));
 			arguments.add(new ParsedArgument(null, type));
 		}
-		arguments.add(new ParsedArgument("value", value));
+		int valueStart = skipWhitespace(invocation, invocation.indexOf('=', keyword.length()) + 1);
+		arguments.add(new ParsedArgument("value", value,
+				SourceRanges.subRange(activeRange, invocation, valueStart, invocation.length())));
 		Maybe<Var> parsed = reflectedInstructionNormalizer.normalize(Var.T, arguments);
 		if (parsed.isSatisfied()) parsed.get().setMutable(keyword.equals("let"));
 		return parsed;
@@ -550,6 +565,8 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	@Override
 	public Maybe<ParsedValueExpression> resolveValue(String expression, TextRange range) {
 		Located located = trim(expression, range);
+		if (PlateScriptSurfaceValidator.hasRetiredPrefixCall(located.text()))
+			return Maybe.empty(ParseError.create("Prefix calls are no longer PlateScript syntax; use function(arguments)"));
 		return withinRange(located.range(), () -> resolveValueExpression(located.text(), false));
 	}
 
@@ -566,8 +583,8 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	}
 
 	private Maybe<ParsedValueExpression> requireValue(Maybe<ParsedValueExpression> parsed) {
-		return parsed.isSatisfied() && parsed.get().type() == Neutral.T
-				? Maybe.empty(ParseError.create("Neutral cannot be used as a value")) : parsed;
+		return parsed.isSatisfied() && (parsed.get().type() == Neutral.T || parsed.get().type() == Unit.T)
+				? Maybe.empty(ParseError.create("Unit cannot be used as a value")) : parsed;
 	}
 
 	private <T> T withinRange(TextRange range, java.util.function.Supplier<T> action) {
@@ -778,12 +795,10 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		String name = firstToken(invocation);
 		if (!isDeclarationForm(name))
 			return Maybe.empty(ParseError.create("Unsupported declaration: " + name));
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN) {
-			Maybe<ModernCall> call = parseModernCall(invocation);
-			if (call != null) {
-				if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
-				return normalizeDeclaration(call.get().arguments());
-			}
+		Maybe<PlateScriptCall> call = parsePlateScriptCall(invocation);
+		if (call != null) {
+			if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
+			return normalizeDeclaration(call.get().arguments());
 		}
 		int argumentsStart = skipWhitespace(invocation, name.length());
 		String argumentSource = invocation.substring(argumentsStart);
@@ -836,48 +851,58 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	Maybe<ParsedValueExpression> resolveValueExpression(String expression, boolean allowBareString,
 			GenericModelType expectedType) {
 		String source = expression.trim();
+		if (PlateScriptSurfaceValidator.hasRetiredPrefixCall(source))
+			return Maybe.empty(ParseError.create("Prefix calls are no longer PlateScript syntax; use function(arguments)"));
 		if (source.isEmpty())
 			return Maybe.empty(ParseError.create("Missing expression"));
-		String head = "";
-		if (source.startsWith("(")) {
-			String rest = source.substring(1).trim();
-			int end = 0;
-			while (end < rest.length() && !Character.isWhitespace(rest.charAt(end)) && rest.charAt(end) != ')')
-				end++;
-			head = rest.substring(0, end);
-		}
-		if (source.startsWith("((")) return expressionForms.resolveImplicitBlock(source);
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
-				&& dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(head))
-			return Maybe.empty(ParseError.create("Collection operation '" + head + "' is a member function; call it on the collection"));
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN && head.equals("set"))
-			return Maybe.empty(ParseError.create("Use the assignment operator '=' instead of set"));
-		Maybe<ParsedValueExpression> special = expressionForms.resolve(head, source);
-		if (special != null) return special;
 		List<Token> pipeline = splitPipeline(source);
 		if (pipeline.size() > 1)
-			return syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
-					? resolveModernPipeline(source, pipeline, expectedType)
-					: resolvePipeline(source, pipeline, allowBareString, expectedType);
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN) {
-			Maybe<ParsedValueExpression> typedLiteral = resolveModernTypedEntityLiteral(source, expectedType);
+			return resolvePlateScriptPipeline(source, pipeline, expectedType);
+		{
+			Maybe<ParsedValueExpression> typedLiteral = resolvePlateScriptTypedEntityLiteral(source, expectedType);
 			if (typedLiteral != null) return typedLiteral;
 			if (source.startsWith("{") && expectedType instanceof EntityType<?>)
 				return resolveStructuredLiteral(source, expectedType);
 			if (source.startsWith("{") && (expectedType instanceof MapType || expectedType == EssentialTypes.TYPE_OBJECT))
 				return resolveCollectionLiteral(source, expectedType);
-			String lowered = ModernExpressionSyntax.lower(source);
-			if (lowered != null && !lowered.equals(source))
-				return resolveValueExpression(lowered, allowBareString, expectedType);
-			Maybe<ParsedValueExpression> assignment = resolveModernAssignment(source);
+			String blockBody = PlateScriptSyntax.blockBody(source);
+			if (blockBody != null) return expressionForms.resolvePlateScriptBlock(blockBody);
+			PlateScriptSyntax.Binding binding = PlateScriptSyntax.binding(source);
+			if (binding != null) return expressionForms.resolvePlateScriptBinding(binding);
+			if (source.startsWith("function ") || source.startsWith("operator "))
+				return expressionForms.resolvePlateScriptDeclaration(source);
+			PlateScriptSyntax.Control control = PlateScriptSyntax.controlParts(source);
+			if (control != null) {
+				Maybe<ParsedValueExpression> resolved = expressionForms.resolvePlateScriptControl(control);
+				if (resolved != null) return resolved;
+			}
+			if (!source.startsWith("list<") && !source.startsWith("set<") && !source.startsWith("map<")
+					&& !source.startsWith("let ") && !source.startsWith("const ")
+					&& !source.startsWith("function ") && !source.startsWith("operator ")
+					&& topLevelAssignment(source) < 0) {
+				PlateScriptSyntax.Conditional conditional = PlateScriptSyntax.conditional(source);
+				if (conditional != null)
+					return expressionForms.resolveConditional(conditional.condition(), conditional.thenBranch(), conditional.elseBranch());
+				PlateScriptSyntax.Infix infix = PlateScriptSyntax.infix(source);
+				if (infix != null) return resolveInfix(source, infix);
+			}
+			if (source.startsWith("!") && !source.startsWith("!="))
+				return resolvePlateScriptCall(new PlateScriptCall("not", List.of(new ParsedArgument(null, source.substring(1).trim()))));
+			if (source.startsWith("-") && source.length() > 1 && !Character.isDigit(source.charAt(1)))
+				return resolvePlateScriptCall(new PlateScriptCall("subtract", List.of(
+						new ParsedArgument(null, "0"), new ParsedArgument(null, source.substring(1).trim()))));
+			if (source.startsWith("(") && matchingDelimiter(source, 0, '(', ')') == source.length() - 1
+					&& !PlateScriptSurfaceValidator.hasRetiredPrefixCall(source))
+				return resolveValueExpression(source.substring(1, source.length() - 1), allowBareString, expectedType);
+			Maybe<ParsedValueExpression> assignment = resolvePlateScriptAssignment(source);
 			if (assignment != null) return assignment;
-			Maybe<ParsedValueExpression> member = resolveModernMemberCall(source);
+			Maybe<ParsedValueExpression> member = resolvePlateScriptMemberCall(source);
 			if (member != null) return member;
-			Maybe<ParsedValueExpression> indexedRead = resolveModernIndexedRead(source);
+			Maybe<ParsedValueExpression> indexedRead = resolvePlateScriptIndexedRead(source);
 			if (indexedRead != null) return indexedRead;
-			Maybe<ModernCall> call = parseModernCall(source);
+			Maybe<PlateScriptCall> call = parsePlateScriptCall(source);
 			if (call != null)
-				return call.isSatisfied() ? resolveModernCall(call.get()) : Maybe.empty(call.whyUnsatisfied());
+				return call.isSatisfied() ? resolvePlateScriptCall(call.get()) : Maybe.empty(call.whyUnsatisfied());
 		}
 		if (expectedType instanceof EntityType<?> entityType && !source.startsWith("{") && !source.startsWith("(")) {
 			var scalarParser = registry.findScalarParser(entityType);
@@ -913,9 +938,6 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 
 		if (isCollectionLiteralSyntax(source, expectedType))
 			return resolveCollectionLiteral(source, expectedType);
-		if (source.startsWith("("))
-			return resolveEntityExpression(source, expectedType);
-
 		Maybe<ParsedValueExpression> inferred = resolveStructuredLiteral(source, expectedType);
 		if (inferred.isSatisfied())
 			return inferred;
@@ -929,10 +951,23 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return Maybe.complete(new ParsedValueExpression(source, SimpleTypes.TYPE_STRING));
 	}
 
+	private Maybe<ParsedValueExpression> resolveInfix(String source, PlateScriptSyntax.Infix infix) {
+		TextRange leftRange = SourceRanges.subRange(activeRange, source, 0, infix.position());
+		TextRange rightRange = SourceRanges.subRange(activeRange, source,
+				infix.position() + infix.operator().symbol().length(), source.length());
+		return switch (infix.operator().lowering()) {
+			case SHORT_CIRCUIT_OR -> expressionForms.resolveConditional(infix.left(), "true", infix.right());
+			case SHORT_CIRCUIT_AND -> expressionForms.resolveConditional(infix.left(), infix.right(), "false");
+			case DIRECT -> resolvePlateScriptCall(new PlateScriptCall(infix.operator().function(), List.of(
+					new ParsedArgument(null, infix.left(), leftRange), new ParsedArgument(null, infix.right(), rightRange))));
+			case NEGATE -> Maybe.empty(ParseError.create("Unary operator in binary precedence table"));
+		};
+	}
+
 	/** The type prefix constructs an entity; it does not convert an existing value. */
-	private Maybe<ParsedValueExpression> resolveModernTypedEntityLiteral(String source, GenericModelType expectedType) {
+	private Maybe<ParsedValueExpression> resolvePlateScriptTypedEntityLiteral(String source, GenericModelType expectedType) {
 		int open = source.indexOf('{');
-		if (open < 1 || !source.endsWith("}")) return null;
+		if (open < 1 || matchingDelimiter(source, open, '{', '}') != source.length() - 1) return null;
 		String typeName = source.substring(0, open).trim();
 		if (!typeName.matches("[A-Za-z_][A-Za-z0-9_.$]*")) return null;
 		GenericModelType resolved = resolveType(typeName);
@@ -941,13 +976,16 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		if (expectedType != null && expectedType != EssentialTypes.TYPE_OBJECT && !expectedType.isAssignableFrom(entityType))
 			return Maybe.empty(ParseError.create("Entity literal type " + entityType.getTypeSignature()
 					+ " is not assignable to " + expectedType.getTypeSignature()));
-		return resolveStructuredLiteral(source.substring(open), entityType);
+		return withinRange(SourceRanges.subRange(activeRange, source, open, source.length()),
+				() -> resolveStructuredLiteral(source.substring(open), entityType));
 	}
 
 
-	private record ModernCall(String name, List<ParsedArgument> arguments) {}
+	private record PlateScriptCall(String name, List<ParsedArgument> arguments, String source) {
+		PlateScriptCall(String name, List<ParsedArgument> arguments) { this(name, arguments, null); }
+	}
 
-	private Maybe<ParsedValueExpression> resolveModernIndexedRead(String source) {
+	private Maybe<ParsedValueExpression> resolvePlateScriptIndexedRead(String source) {
 		if (!source.endsWith("]") || source.contains("?[") || source.startsWith("list<")
 				|| source.startsWith("set<") || source.startsWith("map<")) return null;
 		int open = source.lastIndexOf('[');
@@ -976,7 +1014,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 				binding.definition().getOperatorProperties().getFirst(), source.substring(open + 1, source.length() - 1))));
 	}
 
-	private Maybe<ParsedValueExpression> resolveModernIndexedWrite(String source) {
+	private Maybe<ParsedValueExpression> resolvePlateScriptIndexedWrite(String source) {
 		int equals = topLevelAssignment(source);
 		if (equals < 0) return null;
 		String target = source.substring(0, equals).trim();
@@ -999,11 +1037,11 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 				new ParsedArgument(properties.get(1), source.substring(equals + 1))));
 	}
 
-	private Maybe<ParsedValueExpression> resolveModernAssignment(String source) {
+	private Maybe<ParsedValueExpression> resolvePlateScriptAssignment(String source) {
 		int equals = topLevelAssignment(source);
 		if (equals < 0) return null;
 		String targetSource = source.substring(0, equals).trim();
-		if (targetSource.endsWith("]")) return resolveModernIndexedWrite(source);
+		if (targetSource.endsWith("]")) return resolvePlateScriptIndexedWrite(source);
 		Maybe<AssignmentTarget> target = resolveAssignmentTarget(targetSource);
 		if (target.isUnsatisfied()) return Maybe.empty(target.whyUnsatisfied());
 		GenericModelType expected = resolveType(target.get().getTypeSignature());
@@ -1038,10 +1076,10 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return -1;
 	}
 
-	private Maybe<ParsedValueExpression> resolveModernMemberCall(String source) {
+	private Maybe<ParsedValueExpression> resolvePlateScriptMemberCall(String source) {
 		int dot = memberDot(source);
 		if (dot < 0) return null;
-		Maybe<ModernCall> call = parseModernCall(source.substring(dot + 1).trim());
+		Maybe<PlateScriptCall> call = parsePlateScriptCall(source.substring(dot + 1).trim());
 		if (call == null) return null;
 		if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
 		Maybe<ParsedValueExpression> receiver = resolveValueExpression(source.substring(0, dot), false);
@@ -1100,14 +1138,14 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return dot;
 	}
 
-	private Maybe<ModernCall> parseModernCall(String source) {
+	private Maybe<PlateScriptCall> parsePlateScriptCall(String source) {
 		var matcher = java.util.regex.Pattern.compile("^([A-Za-z_][A-Za-z0-9_-]*)\\s*\\(").matcher(source);
 		if (!matcher.find()) return null;
 		if (!source.endsWith(")"))
 			return Maybe.empty(ParseError.create("Unterminated function call: " + source));
 		int start = matcher.end();
-		Maybe<List<ParsedArgument>> arguments = parseModernArguments(source, start, source.length() - 1);
-		return arguments.isSatisfied() ? Maybe.complete(new ModernCall(matcher.group(1), arguments.get()))
+		Maybe<List<ParsedArgument>> arguments = parsePlateScriptArguments(source, start, source.length() - 1);
+		return arguments.isSatisfied() ? Maybe.complete(new PlateScriptCall(matcher.group(1), arguments.get(), source))
 				: Maybe.empty(arguments.whyUnsatisfied());
 	}
 
@@ -1118,7 +1156,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return name.equals("map") || name.equals("list") || name.equals("set");
 	}
 
-	private Maybe<List<ParsedArgument>> parseModernArguments(String source, int start, int end) {
+	private Maybe<List<ParsedArgument>> parsePlateScriptArguments(String source, int start, int end) {
 		List<ParsedArgument> result = new ArrayList<>();
 		int argumentStart = start;
 		int depth = 0;
@@ -1144,7 +1182,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 				if (cursor != end || !result.isEmpty()) return Maybe.empty(ParseError.create("Empty function argument"));
 			} else {
 				String text = source.substring(from, to);
-				var match = java.util.regex.Pattern.compile("^([A-Za-z_][A-Za-z0-9_-]*):\\s*(.+)$", java.util.regex.Pattern.DOTALL).matcher(text);
+				var match = java.util.regex.Pattern.compile("^([A-Za-z_][A-Za-z0-9_-]*):(?!:)\\s*(.+)$", java.util.regex.Pattern.DOTALL).matcher(text);
 				String name = null;
 				if (match.matches()) {
 					name = toCamelCase(match.group(1));
@@ -1160,36 +1198,46 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return Maybe.complete(result);
 	}
 
-	private Maybe<ParsedValueExpression> resolveModernCall(ModernCall call) {
+	private Maybe<ParsedValueExpression> resolvePlateScriptCall(PlateScriptCall call) {
+		if ("forEach".equals(call.name()))
+			return Maybe.empty(ParseError.create("Use foreach (const item of collection) for iteration"));
+		if ("type".equals(call.name())) {
+			if (call.arguments().size() != 1 || call.arguments().getFirst().name() != null)
+				return Maybe.empty(ParseError.create("type expects one type reference"));
+			return resolveValueExpression(call.arguments().getFirst().source(), false, TypeReference.T);
+		}
 		Maybe<ParsedValueExpression> declared = resolveDeclaredFunction(call, null, true);
 		if (declared != null) return declared;
+		if ("emit".equals(call.name()))
+			return call.arguments().size() == 1 && call.arguments().getFirst().name() == null
+					? expressionForms.resolvePlateScriptEmit(call.arguments().getFirst().source())
+					: Maybe.empty(ParseError.create("emit expects one output expression"));
+		if ("break".equals(call.name()) || "continue".equals(call.name()))
+			return call.arguments().isEmpty() ? expressionForms.resolvePlateScriptLoopControl(call.name())
+					: Maybe.empty(ParseError.create(call.name() + " accepts no arguments"));
+		if ("map".equals(call.name()))
+			return call.arguments().size() == 3 && call.arguments().stream().allMatch(argument -> argument.name() == null)
+					? expressionForms.resolvePlateScriptMap(call.arguments().get(0).source(),
+							call.arguments().get(1).source(), call.arguments().get(2).source())
+					: Maybe.empty(ParseError.create("map expects an iterable, a variable, and one body expression"));
 		if ("if".equals(call.name()))
 			return Maybe.empty(ParseError.create("if is a statement; use condition ? then : else for a value"));
 		if ("set".equals(call.name()))
 			return Maybe.empty(ParseError.create("Use the assignment operator '=' instead of set"));
 		if (dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(call.name()))
 			return Maybe.empty(ParseError.create("Collection operation '" + call.name()
-					+ "' is a member function in the modern syntax; call it on the collection"));
-		String formName = TemplateTypeNameResolver.toLowerKebabCase(call.name());
-		StringBuilder formSource = new StringBuilder("(").append(formName);
-		for (int index = 0; index < call.arguments().size(); index++) {
-			ParsedArgument argument = call.arguments().get(index);
-			formSource.append(' ');
-			if (argument.name() != null) formSource.append(argument.name()).append(": ");
-			// The body of map is one expression even when it contains infix operators.
-			// Keep it grouped before the modeled form tokenizes its operands.
-			if ("map".equals(formName) && index == call.arguments().size() - 1 && call.arguments().size() >= 3)
-				formSource.append('(').append(argument.source()).append(')');
-			else
-				formSource.append(argument.source());
-		}
-		Maybe<ParsedValueExpression> form = expressionForms.resolve(formName, formSource.append(')').toString());
+					+ "' is a member function in PlateScript; call it on the collection"));
+		Maybe<ParsedValueExpression> form = expressionForms.resolvePlateScriptCall(call.name(), call.source() == null
+				? call.name() + "(" + call.arguments().stream().map(argument ->
+						(argument.name() == null ? "" : argument.name() + ": ") + argument.source())
+						.collect(java.util.stream.Collectors.joining(", ")) + ")"
+				: call.source());
 		if (form != null) return form;
 		Maybe<EntityType<? extends ValueDescriptor>> type = resolveValueDescriptorType(call.name());
 		if (type.isUnsatisfied()) return Maybe.empty(type.whyUnsatisfied());
 		Maybe<? extends ValueDescriptor> normalized = reflectedEntityNormalizer.normalize(type.get(), call.arguments());
 		if (normalized.isUnsatisfied()) return Maybe.empty(normalized.whyUnsatisfied());
-		return completeModernDescriptor(normalized.get());
+		return completePlateScriptDescriptor(normalized.get());
 	}
 
 	void enterFunctionScope() { functionScopes.push(new LinkedHashMap<>()); }
@@ -1200,9 +1248,8 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	}
 
 	Maybe<ParsedValueExpression> declareFunction(String source, boolean templateRoot) {
-		if (!source.startsWith("(") || !source.endsWith(")"))
-			return Maybe.empty(ParseError.create("Malformed function declaration"));
-		String text = source.substring(1, source.length() - 1).trim();
+		String text = source.startsWith("(") && source.endsWith(")")
+				? source.substring(1, source.length() - 1).trim() : source.trim();
 		boolean operator = text.startsWith("operator ");
 		String keyword = operator ? "operator" : "function";
 		if (!text.startsWith(keyword + " "))
@@ -1221,7 +1268,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		String name = operator ? "[]".equals(declaredName) ? "get" : operatorForm.function() : declaredName;
 		int close = matchingDelimiter(text, open, '(', ')');
 		if (close < 0) return Maybe.empty(ParseError.create("Unterminated parameter list in " + keyword));
-		Maybe<List<ParsedArgument>> parsedParameters = parseModernArguments(text, open + 1, close);
+		Maybe<List<ParsedArgument>> parsedParameters = parsePlateScriptArguments(text, open + 1, close);
 		if (parsedParameters.isUnsatisfied()) return Maybe.empty(parsedParameters.whyUnsatisfied());
 		String tail = text.substring(close + 1).trim();
 		if (!tail.startsWith(":"))
@@ -1290,7 +1337,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return Maybe.complete(new ParsedValueExpression(definition, Neutral.T));
 	}
 
-	private Maybe<ParsedValueExpression> resolveDeclaredFunction(ModernCall call,
+	private Maybe<ParsedValueExpression> resolveDeclaredFunction(PlateScriptCall call,
 			ParsedValueExpression receiver, boolean globalCall) {
 		List<FunctionDefinition> candidates = new ArrayList<>();
 		for (Map<String, List<FunctionDefinition>> scope : functionScopes) {
@@ -1349,7 +1396,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return -1;
 	}
 
-	private Maybe<ParsedValueExpression> completeModernDescriptor(ValueDescriptor descriptor) {
+	private Maybe<ParsedValueExpression> completePlateScriptDescriptor(ValueDescriptor descriptor) {
 		@SuppressWarnings("unchecked")
 		VdEvaluator<ValueDescriptor, Object> evaluator =
 				(VdEvaluator<ValueDescriptor, Object>) registry.findVdEvaluator(descriptor.entityType());
@@ -1361,7 +1408,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return Maybe.complete(new ParsedValueExpression(descriptor, type));
 	}
 
-	private Maybe<ParsedValueExpression> resolveModernPipeline(String source, List<Token> stages,
+	private Maybe<ParsedValueExpression> resolvePlateScriptPipeline(String source, List<Token> stages,
 			GenericModelType expectedType) {
 		Token first = stages.get(0);
 		Maybe<ParsedValueExpression> current = withinRange(
@@ -1371,7 +1418,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		for (int i = 1; i < stages.size(); i++) {
 			Token stage = stages.get(i);
 			TextRange range = SourceRanges.subRange(activeRange, source, stage.start(), stage.end());
-			Maybe<ModernCall> call = withinRange(range, () -> parseModernCall(stage.text()));
+			Maybe<PlateScriptCall> call = withinRange(range, () -> parsePlateScriptCall(stage.text()));
 			if (call == null) return Maybe.empty(ParseError.create("Pipeline stage must be a function call: " + stage.text()));
 			if (call.isUnsatisfied()) return Maybe.empty(call.whyUnsatisfied());
 			ParsedValueExpression receiver = current.get();
@@ -1391,7 +1438,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 			if (type.isUnsatisfied()) return Maybe.empty(type.whyUnsatisfied());
 			Maybe<? extends ValueDescriptor> normalized = reflectedEntityNormalizer.normalize(type.get(), current.get(), call.get().arguments());
 			if (normalized.isUnsatisfied()) return Maybe.empty(normalized.whyUnsatisfied());
-			current = completeModernDescriptor(normalized.get());
+			current = completePlateScriptDescriptor(normalized.get());
 			if (current.isUnsatisfied()) return current;
 		}
 		if (expectedType != null && !expectedType.isAssignableFrom(current.get().type()))
@@ -1628,7 +1675,6 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	}
 
 	private List<Token> mergeTypedLiteralTokens(String source, List<Token> tokens) {
-		if (syntaxDialect != dev.hiconic.template.api.TemplateSyntaxDialect.MODERN) return tokens;
 		List<Token> result = new ArrayList<>();
 		for (int i = 0; i < tokens.size(); i++) {
 			Token token = tokens.get(i);
@@ -1641,12 +1687,12 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return result;
 	}
 
-	/** Preserve offsets while accepting commas between modern literal entries. */
+	/** Preserve offsets while accepting commas between PlateScript literal entries. */
 	private String literalSeparators(String body) {
-		if (syntaxDialect != dev.hiconic.template.api.TemplateSyntaxDialect.MODERN) return body;
 		char[] result = body.toCharArray();
 		char quote = 0;
 		int depth = 0;
+		int genericDepth = 0;
 		for (int i = 0; i < result.length; i++) {
 			char ch = result[i];
 			if (quote != 0) {
@@ -1654,7 +1700,9 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 			} else if (ch == '"' || ch == '\'') quote = ch;
 			else if (ch == '(' || ch == '[' || ch == '{') depth++;
 			else if (ch == ')' || ch == ']' || ch == '}') depth--;
-			else if (ch == ',' && depth == 0) result[i] = ' ';
+			else if (ch == '<' && (genericDepth > 0 || startsCollectionType(body, 0, i))) genericDepth++;
+			else if (ch == '>' && genericDepth > 0) genericDepth--;
+			else if (ch == ',' && depth == 0 && genericDepth == 0) result[i] = ' ';
 		}
 		return new String(result);
 	}
@@ -1684,6 +1732,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 	}
 
 	private static Maybe<ParsedValueExpression> missingLiteralField(String message, TextRange range) {
+		if (range == null) return Maybe.empty(ParseError.create(message));
 		TemplateParseError reason = TemplateParseError.T.create();
 		reason.setText(message + " at line " + range.getStart().getLine() + ", column " + range.getStart().getColumn());
 		reason.setRange(range);
@@ -1723,91 +1772,8 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		return Maybe.complete(new ParsedValueExpression(values, mapType));
 	}
 
-	private Maybe<ParsedValueExpression> resolveEntityExpression(String source, GenericModelType expectedType) {
-		if (!source.startsWith("(") || !source.endsWith(")"))
-			return Maybe.empty(ParseError.create("Not a value descriptor expression: " + source));
-
-		Located body = trim(source.substring(1, source.length() - 1),
-				SourceRanges.subRange(activeRange, source, 1, source.length() - 1));
-		if (body.text().isEmpty())
-			return Maybe.empty(ParseError.create("Empty value descriptor expression"));
-
-		String name = firstToken(body.text());
-		int argumentsStart = skipWhitespace(body.text(), name.length());
-		String arguments = body.text().substring(argumentsStart);
-		TextRange argumentsRange = SourceRanges.subRange(body.range(), body.text(), argumentsStart, body.text().length());
-		Maybe<? extends EntityType<?>> type = resolveExpressionEntityType(name, expectedType);
-		if (type.isUnsatisfied())
-			return Maybe.empty(type.whyUnsatisfied());
-
-		Maybe<? extends GenericEntity> entity = resolveExplicitEntityValue(type.get(), arguments, argumentsRange);
-		if (entity.isUnsatisfied()) return Maybe.empty(entity.whyUnsatisfied());
-		GenericEntity value = entity.get();
-		if (value instanceof TypeReference reference) {
-			String signature = normalizeTypeSignature(reference.getTypeSignature());
-			GenericModelType referencedType = resolveType(signature);
-			if (referencedType == null)
-				return Maybe.empty(ParseError.create("Unknown type reference: " + reference.getTypeSignature()));
-			reference.setTypeSignature(referencedType.getTypeSignature());
-		}
-		GenericModelType valueType;
-		if (value instanceof ValueDescriptor vd) {
-			@SuppressWarnings("unchecked")
-			VdEvaluator<ValueDescriptor, Object> evaluator =
-					(VdEvaluator<ValueDescriptor, Object>) registry.findVdEvaluator(vd.entityType());
-			if (evaluator != null) {
-				Reason completion = evaluator.complete(this, vd);
-				if (completion != null) return Maybe.empty(completion);
-			}
-			valueType = vd.valueType();
-			descriptorTypes.put(vd, valueType);
-		} else valueType = type.get();
-		return Maybe.complete(new ParsedValueExpression(value, valueType));
-	}
-
 	private static String normalizeTypeSignature(String source) {
 		return source == null ? null : source.replaceAll("\\s+", "");
-	}
-
-	@SuppressWarnings("unchecked")
-	private Maybe<? extends GenericEntity> resolveExplicitEntityValue(EntityType<?> type, String arguments,
-			TextRange argumentsRange) {
-		dev.hiconic.template.api.ScalarEntityParser<?> scalarParser = registry.findScalarParser(type);
-		if (scalarParser != null && !startsWithNamedProperty(arguments, type)) {
-			if (arguments.isBlank())
-				return Maybe.empty(ParseError.create("Missing scalar value for " + type.getShortName()));
-			return withinRange(argumentsRange,
-					() -> ((dev.hiconic.template.api.ScalarEntityParser<GenericEntity>) scalarParser).parse(arguments, this));
-		}
-		Maybe<List<ParsedArgument>> parsedArguments = parseArguments(arguments, argumentsRange, type);
-		return parsedArguments.isSatisfied()
-				? reflectedEntityNormalizer.normalize(type, parsedArguments.get())
-				: Maybe.empty(parsedArguments.whyUnsatisfied());
-	}
-
-	private static boolean startsWithNamedProperty(String source, EntityType<?> type) {
-		List<Token> tokens = tokenizeLocated(source);
-		if (tokens.isEmpty()) return false;
-		String first = tokens.get(0).text();
-		if (!first.endsWith(":") || first.length() == 1 || first.contains("::")) return false;
-		return type.findProperty(toCamelCase(first.substring(0, first.length() - 1))) != null;
-	}
-
-	@SuppressWarnings("unchecked")
-	private Maybe<? extends EntityType<?>> resolveExpressionEntityType(String name, GenericModelType expectedType) {
-		Maybe<EntityType<? extends ValueDescriptor>> vd = resolveValueDescriptorType(name);
-		if (vd.isSatisfied()) return vd;
-		List<EntityType<?>> registeredAliases = registry.scalarEntityTypes().stream()
-				.filter(type -> TemplateTypeNameResolver.hasExplicitAlias(type, name))
-				.toList();
-		if (registeredAliases.size() == 1) return Maybe.complete(registeredAliases.get(0));
-		if (registeredAliases.size() > 1)
-			return Maybe.empty(ParseError.create("Ambiguous entity type alias '" + name + "': "
-					+ registeredAliases.stream().map(GenericModelType::getTypeSignature).sorted().toList()));
-		GenericModelType type = resolveType(name);
-		return type instanceof EntityType<?> entityType
-				? Maybe.complete(entityType)
-				: Maybe.empty(ParseError.create("Unknown entity type: " + name));
 	}
 
 	private Maybe<ParsedValueExpression> resolvePath(String path) {
@@ -1975,8 +1941,7 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 
 	@SuppressWarnings("unchecked")
 	private Maybe<EntityType<? extends ValueDescriptor>> resolveValueDescriptorType(String name) {
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
-				&& dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(name))
+		if (dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(name))
 			return Maybe.empty(ParseError.create("Collection operation '" + name + "' is a member function"));
 		List<EntityType<? extends ValueDescriptor>> matches = new ArrayList<>();
 		for (EntityType<? extends ValueDescriptor> type : registry.valueDescriptorTypes()) {
@@ -1986,11 +1951,10 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 				matches.add(type);
 		}
 		if (matches.size() == 1)
-			if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN && matches.get(0) == Assign.T)
+			if (matches.get(0) == Assign.T)
 				return Maybe.empty(ParseError.create("Use the assignment operator '=' instead of set"));
 		if (matches.size() == 1)
-			return syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
-					&& dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(matches.get(0))
+			return dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(matches.get(0))
 					? Maybe.empty(ParseError.create("Collection operation '" + name + "' is a member function"))
 					: Maybe.complete(matches.get(0));
 		if (matches.size() > 1)
@@ -2002,13 +1966,11 @@ public class StandardTemplateApiResolver implements TemplateParserResolver, Temp
 		if (type.isUnsatisfied())
 			return Maybe.empty(type.whyUnsatisfied());
 		EntityType<? extends ValueDescriptor> resolved = (EntityType<? extends ValueDescriptor>) type.get();
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
-				&& dev.hiconic.template.model.core.vd.MemberCall.T.isAssignableFrom(resolved))
+		if (dev.hiconic.template.model.core.vd.MemberCall.T.isAssignableFrom(resolved))
 			return Maybe.empty(ParseError.create("Member function '" + name + "' needs a receiver"));
-		if (syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN && resolved == Assign.T)
+		if (resolved == Assign.T)
 			return Maybe.empty(ParseError.create("Use the assignment operator '=' instead of set"));
-		return syntaxDialect == dev.hiconic.template.api.TemplateSyntaxDialect.MODERN
-				&& dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(resolved)
+		return dev.hiconic.template.impl.StandardMemberFunctions.supersedesGlobal(resolved)
 				? Maybe.empty(ParseError.create("Collection operation '" + name + "' is a member function"))
 				: Maybe.complete(resolved);
 	}

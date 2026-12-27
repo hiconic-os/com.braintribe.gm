@@ -13,11 +13,10 @@ import org.jsoup.nodes.Node;
 import org.jsoup.nodes.TextNode;
 
 import dev.hiconic.template.impl.parser.StringTemplateSource;
-import dev.hiconic.template.api.TemplateSyntaxDialect;
 
 /** DOM front end for visible HTML template instructions and structural scaffolds. */
 public final class HtmlDomTemplate {
-    private static final Pattern PROMOTION = Pattern.compile("promote\\s*:\\s*\\((ListItem|Row|Cell)(?:\\s+scaffold\\s*:\\s*(true|false))?\\s*\\)");
+    private static final Pattern PROMOTION = Pattern.compile("promote\\s*:\\s*(ListItem|Row|Cell)\\s*\\{(?:\\s*scaffold\\s*:\\s*(true|false))?\\s*\\}");
     private static final Set<String> BLOCK_TAGS = Set.of("address", "article", "aside", "blockquote", "body",
             "caption", "dd", "div", "dl", "dt", "figcaption", "figure", "footer", "form", "h1", "h2", "h3",
             "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre", "section", "table",
@@ -27,10 +26,6 @@ public final class HtmlDomTemplate {
     }
 
     public static String expand(String source) {
-        return expand(source, TemplateSyntaxDialect.CLASSIC);
-    }
-
-    public static String expand(String source, TemplateSyntaxDialect dialect) {
         boolean fragmented = hasFragmentedMarker(source);
         if ((!fragmented && !source.contains("%(") && !source.contains("%{")) || !source.contains("<")) return source;
         List<String> markers = new ArrayList<>();
@@ -38,7 +33,7 @@ public final class HtmlDomTemplate {
         document.outputSettings().prettyPrint(false);
         normalizeFragments(document.body(), markers);
         if (!fragmented && !hasTypedControl(document.body(), markers)) return source;
-        String expanded = children(document.body(), markers, dialect == TemplateSyntaxDialect.MODERN);
+        String expanded = children(document.body(), markers);
         for (int i = 0; i < markers.size(); i++)
             expanded = expanded.replace(token(i), markers.get(i));
         return expanded;
@@ -145,7 +140,7 @@ public final class HtmlDomTemplate {
 
     private record Control(String instruction, Scope scope, boolean closing) {}
 
-    private static String children(Element parent, List<String> markers, boolean modern) {
+    private static String children(Element parent, List<String> markers) {
         StringBuilder out = new StringBuilder();
         List<Scope> open = new ArrayList<>();
         for (Node node : parent.childNodes()) {
@@ -154,7 +149,7 @@ public final class HtmlDomTemplate {
                 continue;
             }
             Scope expectedClose = open.isEmpty() ? null : open.get(open.size() - 1);
-            Control control = control(element, markers, expectedClose, modern);
+            Control control = control(element, markers, expectedClose);
             if (control != null) {
                 out.append("%(").append(control.instruction()).append(")");
                 if (control.closing()) {
@@ -165,23 +160,23 @@ public final class HtmlDomTemplate {
                 } else open.add(control.scope());
                 continue;
             }
-            out.append(element(element, markers, modern));
+            out.append(element(element, markers));
         }
         if (!open.isEmpty())
             throw new IllegalArgumentException("Unclosed HTML structural loop in <" + parent.normalName() + ">");
         return out.toString();
     }
 
-    private static String element(Element element, List<String> markers, boolean modern) {
+    private static String element(Element element, List<String> markers) {
         Element shell = element.clone().empty();
         String serialized = shell.outerHtml();
         String closing = "</" + element.tagName() + ">";
         int boundary = serialized.lastIndexOf(closing);
         return boundary < 0 ? serialized : serialized.substring(0, boundary)
-                + children(element, markers, modern) + serialized.substring(boundary);
+                + children(element, markers) + serialized.substring(boundary);
     }
 
-    private static Control control(Element element, List<String> markers, Scope expectedClose, boolean modern) {
+    private static Control control(Element element, List<String> markers, Scope expectedClose) {
         Scope host = hostScope(element);
         if (host == null) return null;
         String instruction = markerOnlyInstruction(element, markers);
@@ -193,17 +188,7 @@ public final class HtmlDomTemplate {
             throw new IllegalArgumentException("Ambiguous or unmatched HTML structural closing in <"
                     + element.normalName() + ">");
         }
-        if (modern && instruction.startsWith("foreach "))
-            instruction = "for-each " + instruction.substring("foreach ".length());
-        if (modern && instruction.startsWith("foreach("))
-            instruction = "for-each(" + instruction.substring("foreach(".length());
-        if (modern && instruction.startsWith("forEach "))
-            instruction = "for-each " + instruction.substring("forEach ".length());
-        if (modern && instruction.startsWith("forEach("))
-            instruction = "for-each(" + instruction.substring("forEach(".length());
-        if (modern) instruction = instruction.replaceFirst("^for-each\\s+\\(", "for-each(");
-        boolean modernCall = modern && instruction.startsWith("for-each(");
-        if (!modernCall && !instruction.startsWith("for-each ")) return null;
+        if (!instruction.startsWith("foreach (")) return null;
         Matcher promotion = PROMOTION.matcher(instruction);
         Scope requested;
         if (promotion.find()) requested = Scope.valueOf(promotion.group(1).replaceAll("([a-z])([A-Z])", "$1_$2").toUpperCase());
@@ -217,12 +202,11 @@ public final class HtmlDomTemplate {
             throw new IllegalArgumentException("A marker-only HTML steering element requires scaffold: true");
         if (promotion.find(0)) {
             if (promotion.group(2) == null)
-                instruction = instruction.substring(0, promotion.end() - 1) + " scaffold: true"
+                instruction = instruction.substring(0, promotion.end() - 1) + "scaffold: true"
                         + instruction.substring(promotion.end() - 1);
-        } else if (modernCall)
+        } else
             instruction = instruction.substring(0, instruction.length() - 1)
-                    + ", promote: (" + scopeName(requested) + " scaffold: true))";
-        else instruction += " promote: (" + scopeName(requested) + " scaffold: true)";
+                    + ", promote: " + scopeName(requested) + "{scaffold: true})";
         return new Control(instruction, host, false);
     }
 

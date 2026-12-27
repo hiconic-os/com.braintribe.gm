@@ -6,7 +6,7 @@ import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 import com.braintribe.model.generic.reflection.PropertyLiteral;
 
-@Alias("if")
+@Alias("?:")
 @PositionalArguments({"condition", "thenValue", "elseValue"})
 public interface TernaryConditional extends ControlFlowExpression {
 	EntityType<TernaryConditional> T = EntityTypes.T(TernaryConditional.class);

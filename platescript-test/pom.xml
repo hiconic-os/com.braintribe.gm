@@ -6,6 +6,7 @@
   <dependencies>
     <dependency><groupId>com.braintribe.testing</groupId><artifactId>unit-test-deps</artifactId><version>${V.com.braintribe.testing}</version></dependency>
     <dependency><groupId>com.braintribe.gm</groupId><artifactId>platescript</artifactId><version>${V.com.braintribe.gm}</version></dependency>
+    <dependency><groupId>com.braintribe.gm</groupId><artifactId>modeled-templates</artifactId><version>${V.com.braintribe.gm}</version></dependency>
     <dependency><groupId>com.braintribe.gm</groupId><artifactId>gm-core4-jvm</artifactId><version>${V.com.braintribe.gm}</version></dependency>
     <dependency><groupId>com.braintribe.gm</groupId><artifactId>json-marshaller</artifactId><version>${V.com.braintribe.gm}</version></dependency>
     <dependency><groupId>com.braintribe.gm</groupId><artifactId>platescript-json-state-store</artifactId><version>${V.com.braintribe.gm}</version></dependency>

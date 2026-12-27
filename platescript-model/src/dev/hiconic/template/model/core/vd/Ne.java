@@ -5,7 +5,7 @@ import com.braintribe.model.generic.annotation.meta.Alias;
 import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 
-@Alias("/=")
+@Alias("!=")
 @PositionalArguments({"left", "right"})
 public interface Ne extends BinaryBooleanOperator {
 	EntityType<Ne> T = EntityTypes.T(Ne.class);

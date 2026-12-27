@@ -36,6 +36,13 @@ final class NumericOperations {
 		return narrow(result, left, right);
 	}
 
+	static Number modulo(Object left, Object right) {
+		BigDecimal divisor = decimal(right);
+		if (divisor.signum() == 0)
+			throw new ArithmeticException("Division by zero");
+		return narrow(decimal(left).remainder(divisor), left, right);
+	}
+
 	private static BigDecimal decimal(Object value) {
 		if (!(value instanceof Number))
 			throw new IllegalArgumentException("Expected a number, got " + (value == null ? "null" : value.getClass().getName()));

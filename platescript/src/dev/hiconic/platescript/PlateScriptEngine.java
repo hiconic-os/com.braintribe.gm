@@ -2,6 +2,7 @@ package dev.hiconic.platescript;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.HashSet;
@@ -20,13 +21,22 @@ import dev.hiconic.template.model.core.SignalDefinition;
 import dev.hiconic.template.model.core.Symbol;
 import dev.hiconic.template.model.core.Unit;
 import dev.hiconic.template.model.core.vd.Bind;
+import dev.hiconic.template.model.core.vd.Assign;
 import dev.hiconic.template.model.core.vd.CheckpointPoint;
 import dev.hiconic.template.model.core.vd.Each;
 import dev.hiconic.template.model.core.vd.ExpressionBlock;
 import dev.hiconic.template.model.core.vd.If;
+import dev.hiconic.template.model.core.vd.LoopBreak;
+import dev.hiconic.template.model.core.vd.LoopContinue;
+import dev.hiconic.template.model.core.vd.RepeatValue;
+import dev.hiconic.template.model.core.vd.SwitchChoice;
+import dev.hiconic.template.model.core.vd.SwitchChoiceKind;
+import dev.hiconic.template.model.core.vd.SwitchValue;
 import dev.hiconic.template.model.core.vd.TemplateVariable;
 import dev.hiconic.template.model.core.vd.WaitPoint;
+import dev.hiconic.template.model.core.vd.WhileValue;
 import dev.hiconic.template.model.core.vd.YieldPoint;
+import dev.hiconic.template.model.core.instr.VariableAssignmentTarget;
 import dev.hiconic.template.model.runtime.ExecutionBinding;
 import dev.hiconic.template.model.runtime.ExecutionFrame;
 import dev.hiconic.template.model.runtime.ExecutionScope;
@@ -145,8 +155,25 @@ public final class PlateScriptEngine {
 				frame.setNextIteration(frame.getNextIteration() + 1);
 				ExecutionScope scope = state.getScopes().get(top);
 				scope.getBindings().clear();
-				declare(scope, each.getVariable(), item, !each.getMutable());
+				bindIteration(scope, each, item);
 				pushBlock(state, asBlock(argument(each, Each.body.property())), false);
+				continue;
+			}
+			if (frame.getWhileLoop() != null) {
+				WhileValue loop = frame.getWhileLoop();
+				if (!condition(value(argument(loop, WhileValue.condition.property()), state.getScopes()))) {
+					finish(state, top, frame); continue;
+				}
+				pushBlock(state, asBlock(argument(loop, WhileValue.body.property())), false);
+				continue;
+			}
+			if (frame.getRepeatLoop() != null) {
+				if (frame.getNextIteration() >= frame.getRepeatCount()) { finish(state, top, frame); continue; }
+				int index = frame.getNextIteration();
+				frame.setNextIteration(index + 1);
+				pushBlock(state, asBlock(argument(frame.getRepeatLoop(), RepeatValue.body.property())), false);
+				if (frame.getRepeatLoop().getIndexVariable() != null)
+					declare(state.getScopes().getLast(), frame.getRepeatLoop().getIndexVariable(), index, true);
 				continue;
 			}
 			if (frame.getNextExpression() == frame.getBlock().getExpressions().size()) {
@@ -157,11 +184,16 @@ public final class PlateScriptEngine {
 			frame.setNextExpression(frame.getNextExpression() + 1);
 			if (expression instanceof ExpressionBlock block) pushBlock(state, block, false);
 			else if (expression instanceof If conditional) {
-				boolean selected = Boolean.TRUE.equals(value(argument(conditional, If.condition.property()), state.getScopes()));
+				boolean selected = condition(value(argument(conditional, If.condition.property()), state.getScopes()));
 				Object branch = argument(conditional, selected ? If.thenBody.property() : If.elseBody.property());
 				if (branch == null) frame.setLastValue(Unit.T.create());
 				else pushBlock(state, asBlock(branch), true);
 			} else if (expression instanceof Each each) pushEach(state, each);
+			else if (expression instanceof WhileValue loop) pushWhile(state, loop);
+			else if (expression instanceof RepeatValue loop) pushRepeat(state, loop);
+			else if (expression instanceof SwitchValue choice) pushBlock(state, asBlock(select(choice, state.getScopes())), true);
+			else if (expression instanceof LoopBreak) flow(state, true);
+			else if (expression instanceof LoopContinue) flow(state, false);
 			else if (expression instanceof CheckpointPoint point) {
 				CheckpointDefinition checkpoint = Objects.requireNonNull(point.getCheckpoint());
 				id(checkpoint);
@@ -212,24 +244,50 @@ public final class PlateScriptEngine {
 			Consumer<CheckpointDefinition> onCheckpoint, Function<SignalDefinition, Object> inputProvider) {
 		if (expression instanceof ExpressionBlock block) return direct(block, scopes, onYield, onCheckpoint, inputProvider);
 		if (expression instanceof If conditional) {
-			boolean selected = Boolean.TRUE.equals(value(argument(conditional, If.condition.property()), scopes));
+			boolean selected = condition(value(argument(conditional, If.condition.property()), scopes));
 			Object branch = argument(conditional, selected ? If.thenBody.property() : If.elseBody.property());
 			if (branch != null) direct(asBlock(branch), scopes, onYield, onCheckpoint, inputProvider);
 			return Unit.T.create();
 		}
 		if (expression instanceof Each each) {
 			Object source = value(argument(each, Each.iterable.property()), scopes);
-			if (!(source instanceof Iterable<?> items)) throw new IllegalArgumentException("foreach needs an iterable value");
-			Object last = null;
-			for (Object item : items) {
+			for (Object item : iterationItems(source, each)) {
 				ExecutionScope scope = scope();
-				declare(scope, each.getVariable(), item, !each.getMutable());
+				bindIteration(scope, each, item);
 				scopes.add(scope);
-				try { last = direct(asBlock(argument(each, Each.body.property())), scopes, onYield, onCheckpoint, inputProvider); }
+				try { direct(asBlock(argument(each, Each.body.property())), scopes, onYield, onCheckpoint, inputProvider); }
+				catch (LoopSignal signal) { if (signal.breakLoop) break; }
 				finally { scopes.remove(scopes.size() - 1); }
 			}
-			return last;
+			return Unit.T.create();
 		}
+		if (expression instanceof WhileValue loop) {
+			while (condition(value(argument(loop, WhileValue.condition.property()), scopes))) {
+				try { direct(asBlock(argument(loop, WhileValue.body.property())), scopes, onYield, onCheckpoint, inputProvider); }
+				catch (LoopSignal signal) { if (signal.breakLoop) break; }
+			}
+			return Unit.T.create();
+		}
+		if (expression instanceof RepeatValue loop) {
+			int count = repeatCount(value(argument(loop, RepeatValue.count.property()), scopes));
+			for (int index = 0; index < count; index++) {
+				if (loop.getIndexVariable() != null) {
+					ExecutionScope iteration = scope();
+					declare(iteration, loop.getIndexVariable(), index, true);
+					scopes.add(iteration);
+				}
+				try { direct(asBlock(argument(loop, RepeatValue.body.property())), scopes, onYield, onCheckpoint, inputProvider); }
+				catch (LoopSignal signal) { if (signal.breakLoop) break; }
+				finally { if (loop.getIndexVariable() != null) scopes.remove(scopes.size() - 1); }
+			}
+			return Unit.T.create();
+		}
+		if (expression instanceof SwitchValue choice) {
+			direct(asBlock(select(choice, scopes)), scopes, onYield, onCheckpoint, inputProvider);
+			return Unit.T.create();
+		}
+		if (expression instanceof LoopBreak) throw new LoopSignal(true);
+		if (expression instanceof LoopContinue) throw new LoopSignal(false);
 		if (expression instanceof WaitPoint point) return supplied(point, inputProvider);
 		if (expression instanceof Bind bind && argument(bind, Bind.value.property()) instanceof WaitPoint point) {
 			Object result = supplied(point, inputProvider);
@@ -251,14 +309,25 @@ public final class PlateScriptEngine {
 			declare(scopes.getLast(), bind.getSymbol(), result, bind.getConstant());
 			return result;
 		}
+		if (expression instanceof Assign assign) {
+			Object result = value(argument(assign, Assign.value.property()), scopes);
+			Symbol symbol = assign.getTarget() instanceof VariableAssignmentTarget target ? target.getSymbol() : assign.getSymbol();
+			if (symbol == null) return expert.evaluate(expression, evaluationContext(scopes));
+			assign(scopes, symbol, result);
+			return result;
+		}
 		if (expression instanceof WaitPoint || expression instanceof CheckpointPoint
 				|| expression instanceof YieldPoint || expression instanceof ExpressionBlock)
 			throw new IllegalArgumentException("Nested suspension or block requires an explicit execution frame");
 		if (!(expression instanceof ValueDescriptor)) return expression;
-		return expert.evaluate(expression, new ExpressionExpert.EvaluationContext() {
+		return expert.evaluate(expression, evaluationContext(scopes));
+	}
+
+	private ExpressionExpert.EvaluationContext evaluationContext(List<ExecutionScope> scopes) {
+		return new ExpressionExpert.EvaluationContext() {
 			@Override public Object variable(String name) { return lookup(scopes, name); }
 			@Override public Object evaluate(Object nested) { return value(nested, scopes); }
-		});
+		};
 	}
 
 	private static Object argument(GenericEntity expression, Property property) {
@@ -301,6 +370,10 @@ public final class PlateScriptEngine {
 			return containsCheckpoint(argument(conditional, If.thenBody.property()), targetId)
 					|| containsCheckpoint(argument(conditional, If.elseBody.property()), targetId);
 		if (expression instanceof Each each) return containsCheckpoint(argument(each, Each.body.property()), targetId);
+		if (expression instanceof WhileValue loop) return containsCheckpoint(argument(loop, WhileValue.body.property()), targetId);
+		if (expression instanceof RepeatValue loop) return containsCheckpoint(argument(loop, RepeatValue.body.property()), targetId);
+		if (expression instanceof SwitchValue choice)
+			return choice.getChoices().stream().anyMatch(branch -> containsCheckpoint(argument(branch, SwitchChoice.result.property()), targetId));
 		return false;
 	}
 
@@ -327,6 +400,10 @@ public final class PlateScriptEngine {
 			validateReferences(argument(conditional, If.elseBody.property()), checkpoints, signals);
 		}
 		if (expression instanceof Each each) validateReferences(argument(each, Each.body.property()), checkpoints, signals);
+		if (expression instanceof WhileValue loop) validateReferences(argument(loop, WhileValue.body.property()), checkpoints, signals);
+		if (expression instanceof RepeatValue loop) validateReferences(argument(loop, RepeatValue.body.property()), checkpoints, signals);
+		if (expression instanceof SwitchValue choice)
+			for (SwitchChoice branch : choice.getChoices()) validateReferences(argument(branch, SwitchChoice.result.property()), checkpoints, signals);
 		if (expression instanceof Bind bind) validateReferences(argument(bind, Bind.value.property()), checkpoints, signals);
 	}
 
@@ -334,7 +411,7 @@ public final class PlateScriptEngine {
 		if (body instanceof ExpressionBlock block) return block;
 		ExpressionBlock block = ExpressionBlock.T.create();
 		List<Object> expressions = new ArrayList<>();
-		expressions.add(body);
+		if (body != null) expressions.add(body);
 		block.setExpressions(expressions);
 		return block;
 	}
@@ -360,17 +437,97 @@ public final class PlateScriptEngine {
 				if (binding.getSymbol().getName().equals(name)) return binding.getValue();
 		throw new IllegalArgumentException("Unknown variable: " + name);
 	}
+	private static void assign(List<ExecutionScope> scopes, Symbol symbol, Object value) {
+		String name = Objects.requireNonNull(symbol).getName();
+		for (int i = scopes.size() - 1; i >= 0; i--)
+			for (ExecutionBinding binding : scopes.get(i).getBindings())
+				if (binding.getSymbol().getName().equals(name)) {
+					if (binding.getConstant()) throw new IllegalStateException("Cannot assign const variable: " + name);
+					binding.setValue(value);
+					return;
+				}
+		throw new IllegalArgumentException("Unknown variable: " + name);
+	}
+	private static boolean condition(Object value) {
+		if (value instanceof Boolean result) return result;
+		throw new IllegalArgumentException("Condition must be boolean");
+	}
+	private static int repeatCount(Object value) {
+		if (value instanceof Integer count) return count;
+		throw new IllegalArgumentException("repeat count must be an integer");
+	}
+	private Object select(SwitchValue choice, List<ExecutionScope> scopes) {
+		Object selector = value(argument(choice, SwitchValue.selector.property()), scopes);
+		SwitchChoice fallback = null;
+		for (SwitchChoice branch : choice.getChoices()) {
+			if (branch.getKind() == SwitchChoiceKind.DEFAULT) { fallback = branch; continue; }
+			Object match = value(argument(branch, SwitchChoice.match.property()), scopes);
+			if (branch.getKind() == SwitchChoiceKind.CASE ? Objects.equals(selector, match) : condition(match))
+				return argument(branch, SwitchChoice.result.property());
+		}
+		return fallback == null ? null : argument(fallback, SwitchChoice.result.property());
+	}
+	private static final class LoopSignal extends RuntimeException {
+		private final boolean breakLoop;
+		private LoopSignal(boolean breakLoop) { super(null, null, false, false); this.breakLoop = breakLoop; }
+	}
+	private static void flow(ExecutionState state, boolean breakLoop) {
+		int loop = -1;
+		for (int i = state.getFrames().size() - 1; i >= 0; i--) {
+			ExecutionFrame frame = state.getFrames().get(i);
+			if (frame.getEach() != null || frame.getWhileLoop() != null || frame.getRepeatLoop() != null) {
+				loop = i; break;
+			}
+		}
+		if (loop < 0) throw new IllegalStateException((breakLoop ? "break" : "continue") + " requires a loop");
+		while (state.getFrames().size() > loop + 1) {
+			state.getFrames().removeLast();
+			state.getScopes().removeLast();
+		}
+		if (breakLoop) finish(state, loop, state.getFrames().get(loop));
+	}
 
 	private void pushEach(ExecutionState state, Each each) {
 		Object source = value(argument(each, Each.iterable.property()), state.getScopes());
-		if (!(source instanceof Iterable<?> iterable)) throw new IllegalArgumentException("foreach needs an iterable value");
-		List<Object> items = new ArrayList<>();
-		iterable.forEach(items::add);
 		ExecutionFrame frame = ExecutionFrame.T.create();
 		frame.setEach(each);
-		frame.setItems(items);
+		frame.setDiscardResult(true);
+		frame.setItems(iterationItems(source, each));
 		state.getFrames().add(frame);
 		state.getScopes().add(scope());
+	}
+	private static void pushWhile(ExecutionState state, WhileValue loop) {
+		ExecutionFrame frame = ExecutionFrame.T.create();
+		frame.setWhileLoop(loop);
+		frame.setDiscardResult(true);
+		state.getFrames().add(frame);
+		state.getScopes().add(scope());
+	}
+	private void pushRepeat(ExecutionState state, RepeatValue loop) {
+		ExecutionFrame frame = ExecutionFrame.T.create();
+		frame.setRepeatLoop(loop);
+		frame.setDiscardResult(true);
+		frame.setRepeatCount(repeatCount(value(argument(loop, RepeatValue.count.property()), state.getScopes())));
+		state.getFrames().add(frame);
+		state.getScopes().add(scope());
+	}
+	private static List<Object> iterationItems(Object source, Each each) {
+		List<Object> items = new ArrayList<>();
+		if (each.getValueVariable() != null && source instanceof Map<?, ?> map) {
+			for (Map.Entry<?, ?> entry : map.entrySet())
+				items.add(new ArrayList<>(java.util.Arrays.asList(entry.getKey(), entry.getValue())));
+		} else if (each.getValueVariable() == null && source instanceof Iterable<?> iterable)
+			iterable.forEach(items::add);
+		else throw new IllegalArgumentException(each.getValueVariable() == null
+				? "foreach needs an iterable value" : "Two foreach bindings require a map");
+		return items;
+	}
+	private static void bindIteration(ExecutionScope scope, Each each, Object item) {
+		if (each.getValueVariable() != null) {
+			List<?> pair = (List<?>) item;
+			declare(scope, each.getVariable(), pair.get(0), !each.getMutable());
+			declare(scope, each.getValueVariable(), pair.get(1), !each.getMutable());
+		} else declare(scope, each.getVariable(), item, !each.getMutable());
 	}
 	private static void waitFor(ExecutionState state, WaitPoint point, Bind bind) {
 		SignalDefinition signal = Objects.requireNonNull(point.getSignal());

@@ -1,37 +1,37 @@
-%(declare-instruction session-card {session ConferenceSession})
+%(declareInstruction(sessionCard, {session ConferenceSession}))
 	#{Reusable card for a typed ConferenceSession parameter}
 	<article class="session">
 		<h2>${session.title}</h2>
 		<p class="meta">
-			${session.startsAt | (format-date "HH:mm")} · ${session.durationMinutes} min ·
+			${session.startsAt.format("HH:mm")} · ${session.durationMinutes} min ·
 			${session.room.name} · ${session.track.name}
 		</p>
 		<p class="speaker">${session.speaker.fullName}, ${session.speaker.company}</p>
-		%(switch session.kind)
-			%(when (eq session.kind SessionKind::keynote))
+		%(switch(session.kind))
+			%(case(SessionKind::keynote))
 				<p class="badge">Opening keynote</p>
-			%(when session.featured)
+			%(when(session.featured))
 				<p class="badge">Featured session</p>
 			%(default)
 				<p class="badge">Track session</p>
 			%(end)
 		<ul class="tags">
-			%(for-each session.tags tag)
+			%(foreach (const tag of session.tags))
 				<li>${tag}</li>
 			%(end)
 		</ul>
 	</article>
 %(end)
 
-%(declare-instruction track-node {track Track} {depth integer})
+%(declareInstruction(trackNode, {track Track}, {depth integer}))
 	#{Recursive rendering: each child Track is rendered by this same instruction}
 	<li>
 		<span class="track" data-depth="${depth}">${track.code}: ${track.name}</span>
-		%(if (gt (size track.children) 0))
+		%(if(track.children.size() > 0))
 			#{The reflected Track.children type lets the parser validate the recursive call}
 			<ul>
-				%(for-each track.children child)
-					%(track-node child (add depth 1))
+				%(foreach (const child of track.children))
+					%(trackNode(child, depth + 1))
 				%(end)
 			</ul>
 		%(end)
@@ -47,18 +47,18 @@
 			Organized by ${input.organizer.name} at ${input.venue.name},
 			${input.venue.city}, ${input.venue.country}.
 		</p>
-		<p>Published ${input.publishedAt | (format-date "yyyy-MM-dd")}</p>
+		<p>Published ${input.publishedAt.format("yyyy-MM-dd")}</p>
 		<nav class="track-map">
 			<h2>Program map</h2>
 			<ul>
-				%(for-each input.tracks track)
-					%(track-node track 0)
+				%(foreach (const track of input.tracks))
+					%(trackNode(track, 0))
 				%(end)
 			</ul>
 		</nav>
 		<section>
-			%(for-each input.sessions session)
-				%(session-card session)
+			%(foreach (const session of input.sessions))
+				%(sessionCard(session))
 			%(end)
 		</section>
 	</body>

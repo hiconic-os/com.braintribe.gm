@@ -31,6 +31,8 @@ import dev.hiconic.template.impl.html.HtmlDomTemplate;
 import dev.hiconic.template.model.core.TemplateNode;
 import dev.hiconic.template.model.core.TemplateEvaluationDefaults;
 import dev.hiconic.template.model.core.vd.MemberCall;
+import dev.hiconic.template.model.core.vd.ExpressionBlock;
+import dev.hiconic.template.model.core.instr.EvaluateExpression;
 import dev.hiconic.template.model.meta.PlateScriptDefinition;
 
 public final class TypedTemplateFactory<I> {
@@ -49,11 +51,6 @@ public final class TypedTemplateFactory<I> {
 	/** The variable under which the input object is visible to parsed expressions. */
 	public String rootVariable() {
 		return factory.rootVariable();
-	}
-
-	/** The expression dialect used when parsing this typed template. */
-	public TemplateSyntaxDialect syntaxDialect() {
-		return factory.syntaxDialect();
 	}
 
 	/** The evaluation defaults captured by this factory for both text and custom document sinks. */
@@ -76,9 +73,21 @@ public final class TypedTemplateFactory<I> {
 		return parse(new dev.hiconic.template.impl.parser.StringTemplateSource(Objects.requireNonNull(source, "source")));
 	}
 
+	/** Compile a PlateScript statement sequence without requiring a surrounding template. */
+	public Maybe<ExpressionBlock> parseScript(String source) {
+		Maybe<Template<I>> parsed = parse("%{" + Objects.requireNonNull(source, "source") + "}");
+		if (parsed.isUnsatisfied()) return Maybe.empty(parsed.whyUnsatisfied());
+		if (!(parsed.get().rootNode() instanceof EvaluateExpression node))
+			throw new IllegalStateException("A standalone PlateScript source must resolve to one silent expression");
+		var expression = EvaluateExpression.expression.property().getVdDirect(node);
+		if (!(expression instanceof ExpressionBlock block))
+			throw new IllegalStateException("A standalone PlateScript source must resolve to an expression block");
+		return Maybe.complete(block);
+	}
+
 	/** Parse an HTML document through its DOM so structural loops can use visible steering elements. */
 	public Maybe<Template<I>> parseHtml(String source) {
-		return parse(HtmlDomTemplate.expand(Objects.requireNonNull(source, "source"), factory.syntaxDialect()));
+		return parse(HtmlDomTemplate.expand(Objects.requireNonNull(source, "source")));
 	}
 
 	/**
@@ -94,7 +103,6 @@ public final class TypedTemplateFactory<I> {
 		StandardTemplateApiResolver resolver = new StandardTemplateApiResolver(
 				registry, rootType, factory.rootVariable(), inputCmdResolver, expertCmdResolver,
 				factory.templates());
-		resolver.setSyntaxDialect(factory.options().syntaxDialect());
 		StandardTemplateParser parser = new StandardTemplateParser(resolver, resolver, factory.options());
 		Maybe<TemplateNode> parsed = parser.parse(source);
 		if (parsed.isUnsatisfied())

@@ -47,6 +47,7 @@ import dev.hiconic.template.impl.vd.LeEvaluator;
 import dev.hiconic.template.impl.vd.LikeEvaluator;
 import dev.hiconic.template.impl.vd.LtEvaluator;
 import dev.hiconic.template.impl.vd.MultiplyEvaluator;
+import dev.hiconic.template.impl.vd.ModuloEvaluator;
 import dev.hiconic.template.impl.vd.NeEvaluator;
 import dev.hiconic.template.impl.vd.NotEvaluator;
 import dev.hiconic.template.impl.vd.OrEvaluator;
@@ -109,6 +110,7 @@ import dev.hiconic.template.model.core.vd.Le;
 import dev.hiconic.template.model.core.vd.Like;
 import dev.hiconic.template.model.core.vd.Lt;
 import dev.hiconic.template.model.core.vd.Multiply;
+import dev.hiconic.template.model.core.vd.Modulo;
 import dev.hiconic.template.model.core.vd.Ne;
 import dev.hiconic.template.model.core.vd.Not;
 import dev.hiconic.template.model.core.vd.Or;
@@ -284,6 +286,8 @@ public final class StandardTemplateExperts {
 				new dev.hiconic.template.impl.vd.EachEvaluator());
 		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.EmitValue.T,
 				new dev.hiconic.template.impl.vd.EmitValueEvaluator());
+		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.DiscardOutput.T,
+				new dev.hiconic.template.impl.vd.DiscardOutputEvaluator());
 		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.MapValue.T,
 				new dev.hiconic.template.impl.vd.MapValueEvaluator());
 		registry.registerVdEvaluator(dev.hiconic.template.model.core.vd.WhileValue.T,
@@ -328,6 +332,7 @@ public final class StandardTemplateExperts {
 		registry.registerVdEvaluator(Add.T, new AddEvaluator());
 		registry.registerVdEvaluator(Subtract.T, new SubtractEvaluator());
 		registry.registerVdEvaluator(Multiply.T, new MultiplyEvaluator());
+		registry.registerVdEvaluator(Modulo.T, new ModuloEvaluator());
 		registry.registerVdEvaluator(Divide.T, new DivideEvaluator());
 		registry.registerVdEvaluator(HtmlEsc.T, new ConversionEvaluator<>(registry));
 		registry.registerVdEvaluator(XmlEsc.T, new ConversionEvaluator<>(registry));

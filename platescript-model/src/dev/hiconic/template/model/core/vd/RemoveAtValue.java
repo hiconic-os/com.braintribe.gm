@@ -4,7 +4,7 @@ import com.braintribe.model.generic.annotation.meta.Alias;
 import com.braintribe.model.generic.reflection.EntityType;
 import com.braintribe.model.generic.reflection.EntityTypes;
 
-@Alias("remove-at")
+@Alias("removeAt")
 public interface RemoveAtValue extends CollectionEdit {
 	EntityType<RemoveAtValue> T = EntityTypes.T(RemoveAtValue.class);
 }

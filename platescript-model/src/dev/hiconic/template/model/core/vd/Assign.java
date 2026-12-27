@@ -9,7 +9,7 @@ import dev.hiconic.template.model.core.Symbol;
 import dev.hiconic.template.model.core.instr.AssignmentTarget;
 
 /** Assigns an existing mutable variable and returns the assigned value. */
-@Alias("set")
+@Alias("=")
 public interface Assign extends ControlFlowExpression {
 	EntityType<Assign> T = EntityTypes.T(Assign.class);
 	PropertyLiteral symbol = PropertyLiteral.of(T, "symbol");
